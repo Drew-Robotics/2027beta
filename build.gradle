@@ -15,6 +15,7 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 
+// Nothing checks this string: renaming Main's package compiles and deploys a robot that won't start.
 def ROBOT_MAIN_CLASS = "first.Main"
 
 // Departs from the template: builds against a WPILib CI build from frcmaven's development repo
@@ -154,6 +155,7 @@ def includeDesktopSupport = true
 // Defining my dependencies. In this case, WPILib (+ friends), and vendor libraries.
 // Also defines JUnit 5.
 dependencies {
+    // Also the line that turns on WPILib's javac checks (the missing-yield one among them).
     annotationProcessor wpi.java.deps.wpilibAnnotations()
     implementation wpi.java.deps.wpilib()
     implementation wpi.java.vendor.java()

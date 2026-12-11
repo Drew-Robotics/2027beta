@@ -19,7 +19,7 @@ public final class Constants {
   public static final Time ALERT_LOG_PERIOD = Milliseconds.of(250);
 
   // Every device is on this one bus, and since alpha-7 both vendors take the port itself:
-  // new SparkFlex(CANPort, ...) and new CANBus(CANPort).
+  // new SparkFlex(CANPort, ...) and new CANBus(CANPort). A bare new CANBus() means can_s1.
   public static final CANPort CAN_BUS = CANPort.CAN_S0;
 
   public static final int DRIVER_PORT = 0;
