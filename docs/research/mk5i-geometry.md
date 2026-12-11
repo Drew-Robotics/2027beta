@@ -1,17 +1,16 @@
 # SDS Mk5i — geometry and the steering encoder
 
 Read 2026-08-27, off Swerve Drive Specialties' own product page and the
-layout drawing and gear-ratio chart it links. Claim tags are defined in
-[the ADR index](../adr/README.md).
+layout drawing and gear-ratio chart it links. The code it feeds is
+`DriveConstants`.
 
 ## Why this was read
 
-ADR 0008's entire steer decision rests on the module carrying a
-**Thrifty analog** absolute encoder into the SPARK Flex data port at
-pin 3. That claim is tagged `[field — #29]`, which is evidence about
-what other teams do and not about what the Mk5i ships. If the module
-shipped a CAN-based or duty-cycle encoder as standard, ADR 0008 and
-ADR 0007's frame allocation would both be wrong.
+ADR 0008's steer seed rests on the module carrying a **Thrifty
+analog** absolute encoder into the SPARK Flex data port at pin 3. That
+came from what other teams fit (#29), not from what the Mk5i ships. If
+the module shipped a CAN-based or duty-cycle encoder as standard, the
+seed and ADR 0007's frame allocation would both be wrong.
 
 ## The module ships no steering encoder at all
 
@@ -24,15 +23,13 @@ four options:
 
 **[source]** So there is no standard encoder for ADR 0008 to
 contradict, and the Thrifty analog is a first-class supported choice.
-ADR 0008 stands, and so does ADR 0007's decision to carry module angle
-on Status3.
 
 What this does change is that **the encoders are a purchase, not a
 property of the module**. Four Thrifty Absolute Magnetic Encoders have
 to be ordered, and each carries the ⌀.250" × 0.500" magnet that seats
 in the module's main steering gear — the magnet is not in the module
-kit either. **[source]** ADR 0008's `[field]` tag is the right tag: it
-records what we intend to fit, and nothing about the module forces it.
+kit either. **[source]** The Thrifty is what we intend to fit, and
+nothing about the module forces it.
 
 ## Ratios
 
@@ -48,8 +45,8 @@ first-stage pinion only, with no internal disassembly. **[source]**
 | R3 | 16 → 54 | 32 → 25 | 15 → 30 | **5.27 : 1** |
 
 The second and third stages are common to all three, so the pinion
-tooth count is the whole of the difference. `Constants` writes the
-reduction as those tooth counts rather than as `6.03`, so changing
+tooth count is the whole of the difference. `DriveConstants` writes
+the reduction as those tooth counts rather than as `5.27`, so changing
 pinion is a one-number edit.
 
 Free speeds SDS publishes, in ft/s:
@@ -71,16 +68,12 @@ a NEO Vortex at 6784 RPM through R2 turns the wheel at 1125 RPM, and
 of **3.99 in**. **[source, via arithmetic on the published free
 speeds]**
 
-`Constants` holds this as provisional anyway. Odometry wants the
+`DriveConstants` holds this as provisional anyway. Odometry wants the
 rolling radius under load, which is smaller than the nominal and is a
 measurement nobody has taken.
 
 ## Open
 
-- **Which pinion this robot runs.** R2 is what `Constants` holds and it
-  is a starting value, not a decision anybody has recorded.
-  **[unverified]** *Unblocked by* somebody counting the teeth on an
-  assembled module.
 - **That the Thrifty is what actually gets fitted.** It is supported,
   it is ADR 0008's choice, and it has not been bought.
   **[unverified]**

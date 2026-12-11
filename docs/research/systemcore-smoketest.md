@@ -1,7 +1,9 @@
 # SystemCore smoke test: SSH, deploy, and a running robot program
 
-Resolves [#10](https://github.com/Drew-Robotics/2027beta/issues/10). Everything here was
-executed against the physical device on 2026-08-24, not read from documentation.
+Resolves [#10](https://github.com/Drew-Robotics/2027beta/issues/10). The device facts here
+were executed against the physical device on 2026-08-24 and have not been re-run since; treat
+them as unverified on the current image. The MRC API section was re-checked against allwpilib
+`afecc1194` (the build `build.gradle` pins), which changed the check's shape.
 
 Device: Raspberry Pi 5 (8 GB) at `192.168.1.202`, also reachable as `robot.local`.
 
@@ -75,7 +77,7 @@ Where things land:
   -cp "/home/systemcore/wpilib/allwpilibclasspath/*" wpilib.robot.Main
 ```
 
-⚠️ **This path hardcodes G1, not ZGC.** [#9](https://github.com/Drew-Robotics/2027beta/issues/9)
+**This path hardcodes G1, not ZGC.** [#9](https://github.com/Drew-Robotics/2027beta/issues/9)
 found GradleRIO defaults to ZGC for deployed robot programs; that applies to a GradleRIO
 project, not to `developerRobot`. Confirmed on the running process:
 `-XX:+UseG1GC`, `MaxHeapSize=2113929216` (2 GB = ¼ of RAM).
@@ -83,43 +85,33 @@ project, not to `developerRobot`. Confirmed on the running process:
 `robot.service` has `ConditionPathExists=/home/systemcore/robotCommand`, so before the
 first deploy the unit is cleanly inactive. After a deploy it is enabled and starts on boot.
 
-## 3. ⚠️ The MRC ABI gate — the real hazard
+## 3. The MRC API gate: the real hazard
 
 The HAL talks to the SystemCore OS through `libMrcLib.so`, which the **OS image** ships
-(`/usr/lib/libMrcLib.so`) — allwpilib does not deploy it. The HAL is compiled against
-mrclib *headers* carrying `MRC_API_VERSION`, and checks it at startup:
+(`/usr/lib/libMrcLib.so`); allwpilib does not deploy it. The HAL is compiled against
+mrclib *headers* carrying `MRC_API_VERSION`, and checks it at startup.
 
-```cpp
-// hal/src/main/native/cpp/mrclib/MrcLibDs.cpp
-if (!MRC_CHECK_API_VERSION()) {
-  wpi::util::print(stderr, "Error: MRC API version mismatch. Restarting app and retrying...");
-  std::terminate();
-}
-```
-
-On a mismatch the program aborts with SIGABRT before printing anything of its own, and
-`Restart=always` turns that into a 3-second crash loop:
+Since allwpilib b1579e3e5 (#9819, "Update mrclib to beta 1"), `MRC_CHECK_API_VERSION()`
+returns an `MRC_Status`, compared against `MRC_STATUS_SUCCESS`, and the check is two-sided
+(`hal/src/main/native/cpp/mrclib/MrcLibDs.cpp:311-334`). The HAL prints one of:
 
 ```
-Error: MRC API version mismatch. Restarting app and retrying...terminate called without an active exception
-robot.service: Main process exited, code=exited, status=134/n/a
+Error: MRC API version (N) too old
+Error: MRC API version (N) too new
 ```
 
-You can read the image's supported version directly:
+and terminates. `Restart=always` turns that into a 3-second crash loop
+(`status=134/n/a`, SIGABRT). An image therefore no longer accepts "anything up to its own
+version": a build whose API is newer *or* older than the image's range fails.
 
-```bash
-ssh systemcore@192.168.1.202 'python3 -c "
-import ctypes
-lib=ctypes.CDLL(\"/usr/lib/libMrcLib.so\")
-f=lib.MRC_CheckApiVersion; f.argtypes=[ctypes.c_uint32]; f.restype=ctypes.c_int
-print([v for v in range(40) if f(v)])"'
-```
+`build.gradle`'s `mrcApiPreflight` calls `MRC_CheckApiVersion` on the image's library before
+a deploy and tests the returned status explicitly for success. The value of
+`MRC_STATUS_SUCCESS` is in the mrclib headers, which are not cached locally (unverified).
+The allwpilib side is one line, `mrclib` in `gradle/libs.versions.toml`; the pinned build
+uses `2027.1-1.0-3-g99c91f3`, and the API number is in that artifact's `mrclib/ApiVersion.h`.
 
-The check is `requested <= supported`, so the image accepts anything up to its own version.
-The allwpilib side is one line — `mrclib` in `gradle/libs.versions.toml` — and the API
-number is in that artifact's `mrclib/ApiVersion.h`.
-
-Observed mapping:
+Mapping observed in August 2026 (history; it stops at `cafb0cc79` and was not extended to
+the beta-1 mrclib):
 
 | mrclib version | `MRC_API_VERSION` |
 |---|---|
@@ -127,11 +119,11 @@ Observed mapping:
 | `2027.1.0-alpha-1-80/84` | 5 |
 | `2027.1.0-alpha-1-90/91` | 6 |
 | `2027.1.0-alpha-1-99-g80a042d` | 9 |
-| `2027.1.0-alpha-1-112-g3f8f56e` | 11 ← allwpilib `cafb0cc79` (alpha-7) |
-| `2027.1.0-alpha-1-116-g5288562` | 12 ← open PR [allwpilib#9342](https://github.com/wpilibsuite/allwpilib/pull/9342) |
+| `2027.1.0-alpha-1-112-g3f8f56e` | 11 (allwpilib `cafb0cc79`, alpha-7) |
+| `2027.1.0-alpha-1-116-g5288562` | 12 |
 
-**Six API revisions in about two months.** This is not a stable ABI, and nothing warns you
-at build time — you find out when the robot crash-loops on the device.
+**Six API revisions in about two months.** This is not a stable ABI, and the build itself
+does not know which image it will run on.
 
 ### What this cost us, concretely
 
@@ -148,8 +140,7 @@ Read the running image's build with `grep VERSION= /etc/os-release` and match th
 against a release's "Source Commit".
 
 **Pinning rule for this repo:** treat the OS image build and the allwpilib commit as a
-*pair*. Record both. Do not bump one without checking the other. Note that open PR #9342
-would push upstream to API 12, which beta14-203 does **not** accept.
+*pair*. Record both. Do not bump one without checking the other.
 
 ## 4. Verified running
 
@@ -197,7 +188,7 @@ public class OpRobot extends OpModeRobot {
 
 With `Main.java` changed to `RobotBase.startRobot(OpRobot::new)`.
 
-⚠️ **allwpilib builds with `-Werror` and the `this-escape` lint.** Calling `getPeriod()`
+**allwpilib builds with `-Werror` and the `this-escape` lint.** Calling `getPeriod()`
 inside the constructor failed the build. That is allwpilib's own config, not something a
 robot project inherits — but it bites when using `developerRobot` as a scratchpad.
 
@@ -235,12 +226,12 @@ tid=5673 java :: SCHED_RR priority 40     # Notifier
 `LimitRTPRIO=50` in the unit file is honoured. Everything else, including the robot loop,
 is normal priority — as [#9](https://github.com/Drew-Robotics/2027beta/issues/9) said.
 
-### Nothing writes a WPILOG
+### WPILOG
 
-Confirmed on a running program: `find /home /var /tmp -name '*.wpilog'` returns nothing.
-This answers the map's open question "where do DataLog files land on SystemCore?" —
-**nowhere, until we register a `DataLog` backend ourselves**, exactly as
-[#2](https://github.com/Drew-Robotics/2027beta/issues/2) predicted.
+On the 2026-08-24 build nothing wrote a WPILOG by default: `RobotBase` registers only the
+NetworkTables telemetry backend. This project now starts `DataLogManager` and registers its
+own `DataLogTelemetryBackend` in `Robot`'s constructor (ADR 0005); where the files land is in
+`vendor-log-paths.md`.
 
 ## 5. Stopping it
 

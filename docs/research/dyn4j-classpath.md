@@ -3,9 +3,14 @@
 **Research for:** [Drew-Robotics/2027beta#143](https://github.com/Drew-Robotics/2027beta/issues/143)
 **Date:** 2026-09-19
 
+> **Citations into other docs.** Line numbers and named sections cited here in an
+> ADR or another research doc are to that file as it stood at `97a830d`, before the
+> 2026-12 docs audit rewrote the ADRs and trimmed the research; read them with
+> `git show 97a830d:<path>`.
+
 ## Source and trust level
 
-This document uses the ADR index's claim tags rather than the `[V]`/`[C]`/`[?]` key the
+This document uses these claim tags rather than the `[V]`/`[C]`/`[?]` key the
 older research files carry, because every claim here is either a file read or a command run:
 
 | Tag | Means |

@@ -13,6 +13,11 @@ from documentation:
   attached** — every enable below was physically inert.
 - `wpilibsuite/FirstDriverStation-Public` `docs/` at `main`, read in full.
 
+Re-checked against allwpilib `afecc1194` (the build `build.gradle` pins) for the robot-side
+framework facts only: opmode `periodic()` is now watched (§7) and the loop alert id changed.
+The DS and bench behaviour was not re-run and is unverified on the current DS and image.
+`.github/bench/ds-harness.py` and `sim-hitl.sh` implement this document's findings.
+
 Claims marked **INFERRED** are reasoning on top of that. Claims marked **UNVERIFIED** were not
 executed and say what would settle them.
 
@@ -39,8 +44,8 @@ executed and say what would settle them.
   real X server — but tolerates a software-rendered one, verified.
 - **The DS exposes no robot loop timing.** `LoopTime`/`LoopDelta` are the DS's own comm loop —
   proved by watching them tick at 50 Hz with the robot program stopped. Robot-side timing
-  reaches the DS only as an alert plus a console text dump, and **not at all** for the op mode's
-  own `periodic()`. The timing-regression work in #23 must read the robot's WPILOG.
+  reaches the DS only as an alert plus a console text dump. The timing-regression work in #23
+  must read the robot's WPILOG.
 - **Alerts do reach the dashboard** — the standing open question on the map is now closed.
   Verified with custom group/level/id from robot code.
 - The full `mrc.proto` schema is recoverable at runtime from NT topic
@@ -301,7 +306,8 @@ robot's 20 ms periodic.**
 
 **VERIFIED** by deploying a probe that sleeps 35 ms inside `robotPeriodic()`:
 
-1. **`/Dscomm/Alerts/Alerts/1/opmode-loop-overrun/active`** flips from `0` to an activation
+1. **`/Dscomm/Alerts/Alerts/1/opmode-loop-overrun/active`** (at `afecc1194` the id is
+   `opmoderobot-loop-overrun`) flips from `0` to an activation
    timestamp. Text: `Loop time of "0.02"s overrun`. It is a latch, not a count — it tells you
    *that* an overrun happened, never how many or how bad.
 2. **`/Dscomm/Console/ConsoleLine`** carries `Watchdog.printEpochs()`, and this *is* numeric:
@@ -316,36 +322,20 @@ robot's 20 ms periodic.**
 3. **`/Dscomm/Status/WatchdogNotFed`** stayed `false` through every overrun I induced,
    including a robot-code crash. It is not the loop watchdog.
 
-### The trap: op-mode `periodic()` is not watched at all
+### Op-mode `periodic()` is now watched
 
-**VERIFIED, and this is a genuine WPILib 2027 alpha finding.** My first probe put the 35 ms
-sleep in `DefaultTeleMode.periodic()` and ran it enabled for 14 s, overrunning 14 times.
-**Zero DS-visible evidence**: no alert, no console warning, no `WatchdogNotFed`.
-
-The cause is in `~/dev/allwpilib/wpilibj/src/main/java/org/wpilib/framework/OpModeRobot.java`.
-The watchdog wraps `loopFunc`, which is registered as one periodic callback:
-
-```java
-m_watchdog = new Watchdog(Seconds.of(m_period), () -> m_loopOverrunAlert.set(true));
-addPeriodic(this::loopFunc, period);
-```
-
-but the current op mode's `periodic()` is registered as a **separate, sibling** callback in the
-same queue:
-
-```java
-m_currentOpModePeriodic = m_callbacks.add(m_currentOpMode::periodic, m_startTimeUs, m_period);
-```
-
-So the watchdog covers `robotPeriodic()`, `disabledPeriodic()`, `TunableRegistry.update()` and
-op-mode `start()`/`end()` — i.e. framework and robot-level code — but **not the op mode body,
-which is where all of our subsystem work will live.**
+On the alpha-7 build tested here, the op mode's `periodic()` ran as a separate callback outside
+the loop watchdog, and a 35 ms sleep in it produced no DS-visible evidence. That is fixed
+upstream: since allwpilib b37455b13 (#9761), `loopFunc` calls the op mode's `periodic()` and
+records it as the `opMode.periodic()` epoch, under its own watchdog that raises the
+`opmode-periodic-overrun` alert (`OpModeRobot.java:567-571, 870-875, 927-933` at `afecc1194`).
+Not re-run on the DS.
 
 ### Consequence for #23
 
-The DS cannot be the timing-regression surface. It offers a latched boolean for the wrong half
-of the loop and a text dump on overrun only. **#23 must source timing from the robot's own
-WPILOG** (`DataLogManager.start()`, per `docs/research/telemetry-api.md` §8) or from explicit
+The DS cannot be the timing-regression surface. It offers latched booleans and a text dump on
+overrun only. **#23 must source timing from the robot's own
+WPILOG** (see `telemetry-api.md`) or from explicit
 `Telemetry.log(...)` of a measured loop duration. The DS's role in #23 shrinks to *control* and
 *coarse pass/fail* (crashes, alerts, op-mode transitions), not measurement.
 
@@ -626,8 +616,7 @@ uinput hotkeys as fallback"; it is "synthetic input for control, NT read-only fo
 - Collect the whole `Logs/` directory at the end of the run, not the newest file (§9).
 
 **Timing — from the robot, not the DS.** §7 is the change to #23's plan: the DS cannot measure
-the 20 ms loop, and worse, the framework does not watch the op-mode body at all. Source loop
-timing from the robot's own WPILOG or from explicit telemetry.
+the loop. Source loop timing from the robot's own WPILOG or from explicit telemetry.
 
 ### Every action verified end to end
 
@@ -646,14 +635,11 @@ timing from the robot's own WPILOG or from explicit telemetry.
 | inject joystick axes | uinput gamepad | yes (from prior-session log) |
 | restart robot code / reboot robot | — | **no path.** UI-only, and NT writes are inert |
 
-### Open items for #23 to close, in priority order
+### What #23 built
 
-1. **Run the DS under `Xvfb` once** (§4). One hour. It is the only unexecuted link.
-2. **Decide the click-target strategy** (§5). Fixed offsets from `xwininfo`, re-measured on each
-   DS bump, with a post-click assertion on `ControlData`.
-3. **Build the uinput harness** from `wsl-input-bridge.c` (§6), keyboard first.
-4. **Pick the robot-side timing source** (§7) — this changes #23's scope, not just its plumbing.
-5. Consider the arm64 DS build (§10) so the CI runner can be a Pi rather than a PC.
+The harness is `.github/bench/ds-harness.py` (driven by `sim-hitl.sh`): Space first, mouse
+selection, read-only NT, timing from the robot's WPILOG. See `docs/bench-runner.md`. Running
+the DS under `Xvfb` and the arm64 DS build (§10) were not pursued here.
 
 ---
 
@@ -673,8 +659,7 @@ timing from the robot's own WPILOG or from explicit telemetry.
 | `ForceDsInstance` definition | `~/dev/allwpilib/hal/src/main/native/cpp/FIRSTDriverStation.cpp:296` |
 | SystemCore DS shim | `~/dev/allwpilib/hal/src/main/native/systemcore/DriverStation.cpp` |
 | mrclib C headers (incl. `MRC_API_VERSION`) | `~/.gradle/caches/9.4.1/transforms/*/transformed/mrclib-cpp-*-headers/mrclib/` |
-| loop watchdog + overrun alert | `~/dev/allwpilib/wpilibj/src/main/java/org/wpilib/framework/OpModeRobot.java:524` |
-| the un-watched op-mode callback | `~/dev/allwpilib/wpilibj/src/main/java/org/wpilib/framework/OpModeRobot.java` (`m_currentOpModePeriodic`) |
+| loop and op-mode watchdogs, overrun alerts | `~/dev/allwpilib/wpilibj/src/main/java/org/wpilib/framework/OpModeRobot.java:562-572, 870-875, 927-933` (`afecc1194`) |
 | `Alert` levels (0/1/2) | `~/dev/allwpilib/wpiutil/src/main/java/org/wpilib/util/AlertDataJNI.java` |
 | ntcore jar / native for an NT client | `~/dev/allwpilib/ntcore/build/libs/ntcore.jar`, `~/dev/allwpilib/ntcore/build/install/ntcoreDev/linuxx86-64/lib/` |
 | wpilog reader | `~/dev/allwpilib/datalog/build/libs/datalog.jar` (`org.wpilib.datalog.DataLogReader`) |

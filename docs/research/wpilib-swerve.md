@@ -1,30 +1,34 @@
-# WPILib 2027 built-in swerve, kinematics and odometry
+# WPILib 2027 swerve API: kinematics, odometry, input shaping, sim building blocks
 
-Research for [issue #4](https://github.com/Drew-Robotics/2027beta/issues/4).
+Research for [issue #4](https://github.com/Drew-Robotics/2027beta/issues/4). Researched
+2026-08-24, trimmed to API facts 2026-12-11.
 
-**Primary source:** local built checkout of `allwpilib` at `~/dev/allwpilib`,
-version `v2027.0.0-alpha-6-366-gcafb0cc79` (effectively alpha-7). Everything
-below is read from that source tree, not from `docs.wpilib.org` (which lags
-badly and still documents the 2025/2026 API).
+**Source:** `~/dev/allwpilib`, read at `v2027.0.0-alpha-6-366-gcafb0cc79`. The audit of 2026-12
+re-checked the renames, the `Rotation2d` range and storage, the `toWheelAccelerations` ω = 0
+default, the `SimpleMotorFeedforward.calculate` overloads, the `swervebot` feedforward discrepancy,
+the `"SwerveModuleAccelerations"` struct name and the absence of a holonomic controller at
+allwpilib `afecc1194`, the build this repo pins. Everything else is as read at `cafb0cc79`; line
+drift is likely.
 
 **Verification legend**
 
-- **[V]** Verified — read directly from source in the checkout, or executed
-  against the built `wpimath.jar` on this machine.
-- **[E]** Empirically executed — I compiled and ran a probe against the built
-  jars; the printed output is quoted.
-- **[I]** Inferred — a conclusion I drew, not a statement the source makes.
+- **[V]** Verified — read directly from source.
+- **[E]** Empirically executed — a probe compiled and run against the built `wpimath.jar`.
+- **[I]** Inferred.
+
+What was cut: project recommendations this repo has since decided (ADRs 0008, 0011, 0012), the
+open questions those answered, and the trajectory section (see `choreo.md`).
 
 ---
 
-## 0. Executive summary — the renames come first
+## 0. Renames
 
 Before anything else: **the swerve type names in the issue no longer exist.**
 This is a bigger break than the two changes the issue calls out, because it
 means every 2025/2026 code sample, tutorial, ChiefDelphi post, and LLM
 completion you will find is wrong at the import line.
 
-| 2025 / 2026 | 2027 alpha-7 | [V] |
+| 2025 / 2026 | 2027 | [V] |
 |---|---|---|
 | `ChassisSpeeds` | **`ChassisVelocities`** | V |
 | `SwerveModuleState` | **`SwerveModuleVelocity`** | V |
@@ -108,7 +112,8 @@ of the storage format.** The angle information above ±π is destroyed at
 | `getTan()` | unbounded (`m_sin / m_cos`); blows up near ±90° | V |
 
 `getRotations()` returning `[-0.5, 0.5]` is the one most likely to bite, because
-it does **not** match what a SPARK absolute encoder reports (`[0, 1)`).
+it does **not** match the steer sensor's `[0, 1)` module rotations (the analog reads volts;
+`[0, 1)` is after conversion and `inputModulus`).
 
 ### 1.3 Empirically confirmed behaviour [E]
 
@@ -180,25 +185,17 @@ pose heading after 10 full revolutions = 0.0000 deg   (not 3600)
 heading. That is *correct* for pose, but anything that integrates
 `pose.getRotation().getDegrees()` over time is wrong.
 
-**(d) SPARK absolute-encoder round-trips lose the upper half-turn.** [E]
+**(d) `[0, 1)` sensor values and `getRotations()` disagree above half a turn.** [E]
 
 ```
-encoder reads 0.75 rotations (270°)
+sensor reads 0.75 rotations (270°)
   -> Rotation2d.fromRotations(0.75).getRotations() = -0.2500
 target Rotation2d.fromDegrees(200).getRotations()  = -0.4444  (i.e. -160°)
 ```
 
-A REV absolute encoder configured with the default `[0, 1)` range, or a SPARK
-closed-loop position controller configured with `PositionWrappingInputRange`
-`0..1`, will disagree with anything `Rotation2d.getRotations()` produces for
-angles in `(180°, 360°)`. The fix is either:
-
-- configure the SPARK's position-wrapping range as `-0.5 .. 0.5` to match, **or**
-- normalise explicitly: `MathUtil.inputModulus(rot.getRotations(), 0, 1)`.
-
-This is the single most likely source of "one module points the wrong way" on
-this project's REV hardware. [I — the failure mode is inferred; the wrapped
-`getRotations()` values are verified]
+Normalise explicitly with `MathUtil.inputModulus(rot.getRotations(), 0, 1)` before comparing with
+a `[0, 1)` value. REVLib alpha-7 no longer offers a SPARK position-wrapping range at all
+(`positionWrappingInputRange` is gone; see CLAUDE.md and `revlib-alpha7-units.md`).
 
 **(e) `enableContinuousInput` — safe, but only if the width is right.** [V/E]
 
@@ -410,74 +407,6 @@ speed — the library's own test comments compute `a_centripetal = 668.7 m/s²` 
 **Always call the two-argument `toSwerveModuleAccelerations(accels, omega)` with
 the real current or commanded ω.** Never use `toWheelAccelerations`. [I]
 
-### 3.4 How this fits a feedforward strategy — and the complication
-
-The natural plan is: get `a` for each module from second-order kinematics, feed
-`ka * a` into the drive motor feedforward. **`SimpleMotorFeedforward` no longer
-has an acceleration-taking `calculate` overload.** [V] The full surface is:
-
-```java
-// wpimath/src/main/java/org/wpilib/math/controller/SimpleMotorFeedforward.java
-public SimpleMotorFeedforward(double ks, double kv)
-public SimpleMotorFeedforward(double ks, double kv, double ka)
-public SimpleMotorFeedforward(double ks, double kv, double ka, double dt)
-
-public double calculate(double velocity)                                  // assumes a = 0
-public double calculate(double currentVelocity, double nextVelocity)      // discrete form
-```
-
-```java
-public double calculate(double currentVelocity, double nextVelocity) {
-  if (ka < 1e-9) {
-    return ks * Math.signum(nextVelocity) + kv * nextVelocity;
-  } else {
-    double A = -kv / ka;
-    double B = 1.0 / ka;
-    double A_d = Math.exp(A * m_dt);
-    double B_d = A > -1e-9 ? B * m_dt : 1.0 / A * (A_d - 1.0) * B;
-    return ks * Math.signum(currentVelocity) + 1.0 / B_d * (nextVelocity - A_d * currentVelocity);
-  }
-}
-```
-
-So the acceleration enters **implicitly**, as the difference between the current
-and next velocity setpoints over `dt`. There are two workable strategies:
-
-**Strategy A — next-velocity (idiomatic, recommended).** [I]
-Compute module velocities for *this* timestep and for the *next* timestep, and
-call `calculate(current, next)`. With a Choreo trajectory this is free: sample
-at `t` and `t + dt`, run both through `toSwerveModuleVelocities`, feed the pair
-in. This uses WPILib's own discrete-time exponential-integrator form and needs
-no second-order kinematics at all.
-
-**Strategy B — explicit ka term.** [I]
-Use `toSwerveModuleAccelerations(chassisAccels, omega)` and add
-`ka * moduleAccel.acceleration` manually on top of
-`calculate(velocity)`. This is the only route if you want the *true* module
-acceleration including the centripetal term, which Strategy A only approximates
-via the velocity difference (and approximates well, since the velocity samples
-already encode the curvature).
-
-The subtlety that makes Strategy B awkward: `SwerveModuleAcceleration.angle` is
-the direction of the module's **acceleration vector**, which is generally *not*
-the module's steering angle. You cannot just take `.acceleration` as a signed
-scalar along the wheel — you need to project it onto the module's current
-heading:
-
-```java
-double alongWheel = moduleAccel.acceleration
-    * moduleAccel.angle.minus(moduleVel.angle).getCos();
-```
-
-[I — the projection is my reasoning; the library provides no helper for it and
-no example does this.]
-
-**Recommendation for this project: use Strategy A.** [I] It is what the library
-is shaped for, it composes directly with Choreo's `HolonomicSample`, and it
-avoids the module-acceleration-angle projection entirely. Keep
-`ChassisAccelerations` in the picture for (a) logging, and (b) as the
-Choreo-sample carrier — see §5.
-
 ### 3.5 Nothing in WPILib consumes ChassisAccelerations for control
 
 Grepping the whole tree, `ChassisAccelerations` appears in: the kinematics
@@ -489,7 +418,7 @@ it**, and no controller in `org.wpilib.math.controller` takes one. [V]
 
 ## 4. The joystick-to-module-output flow
 
-### 4.1 TimedRobot flow (`swervebot` — the canonical example)
+### 4.1 `swervebot` flow (the canonical `TimedRobot` example)
 
 `~/dev/allwpilib/wpilibjExamples/src/main/java/org/wpilib/examples/swervebot/`
 (note: **`org.wpilib.examples`**, the `wpilibj` package segment is gone). [V]
@@ -605,129 +534,15 @@ public SwerveModuleVelocity cosineScale(Rotation2d currentAngle) {
 > **pre-optimize** `desiredVelocity.velocity`. When `optimize()` flips the module
 > (>90° error), those two terms have opposite signs and fight each other. The
 > C++ port at `wpilibcExamples/.../SwerveBot/cpp/SwerveModule.cpp` uses
-> `velocity.velocity` for **both**. **Use the optimized value for both terms in
-> our code.** [V — the discrepancy is verified; that it is a bug is inferred]
-
-### 4.2 Commands v3 flow (`rebuiltcmdv3` — directly relevant to us)
-
-`~/dev/allwpilib/wpilibjExamples/src/main/java/org/wpilib/examples/rebuiltcmdv3/`.
-This is the only Commands v3 swerve in the tree. Its `SwerveDrive` is a
-`org.wpilib.command3.Mechanism` and returns `Command` factories: [V]
-
-```java
-public Command driveFieldRelative(Supplier<ChassisVelocities> velocities) {
-  return runRepeatedly(
-          () -> {
-            ChassisVelocities velocity = velocities.get().toRobotRelative(getGyroHeading());
-            SwerveModuleVelocity[] swerveModuleVelocities =
-                kinematics.toSwerveModuleVelocities(velocity);
-
-            frontLeft.setTargetVelocity(swerveModuleVelocities[0]);
-            frontRight.setTargetVelocity(swerveModuleVelocities[1]);
-            rearLeft.setTargetVelocity(swerveModuleVelocities[2]);
-            rearRight.setTargetVelocity(swerveModuleVelocities[3]);
-          })
-      .named("Drive.DriveSpeeds");
-}
-
-public Command driverControl(CommandGamepad controller) {
-  return driveFieldRelative(
-      () -> {
-        double x = -controller.getLeftY();
-        double y = -controller.getLeftX();
-        double omega = -controller.getRightX();
-        return new ChassisVelocities(
-            DriveConstants.MAX_VELOCITY.times(x),      // LinearVelocity
-            DriveConstants.MAX_VELOCITY.times(y),
-            DriveConstants.MAX_TURN_RATE.times(omega)); // AngularVelocity
-      });
-}
-```
-
-**Do not copy this example verbatim.** It is a Commands-v3 teaching artefact,
-not a reference swerve. It: [V]
-
-- does **no** `discretize` (there is no fixed period in a `runRepeatedly`),
-- does **no** `desaturateWheelVelocities`,
-- does **no** `optimize` / `cosineScale` (delegates all closed loop to a
-  hypothetical smart motor controller),
-- does **no** deadband or stick shaping,
-- declares `KINEMATICS = new SwerveDriveKinematics()` with zero modules, which
-  **throws `IllegalArgumentException("A swerve drive requires at least two
-  modules")`** at class-init if you actually run it,
-- contains a latent `ClassCastException`: `getSwerveData` does
-  `(T[]) new Object[4]` and returns it where a `SwerveModulePosition[]` is
-  expected.
-
-What it *is* good for: showing the Commands v3 idioms —
-`Mechanism`, `runRepeatedly(...)`, `.named(...)`, `.until(...)`,
-`coroutine.fork(...)`, `coroutine.waitUntil(...)`, `setDefaultCommand`,
-`Scheduler.getDefault().run()`, `@Logged`. [V]
-
-Also of note: it demonstrates the **unit-typed `ChassisVelocities`
-constructor**, which is the cleanest way to do stick scaling:
-`MAX_VELOCITY.times(x)` where `MAX_VELOCITY` is a `LinearVelocity`. [V]
+> `velocity.velocity` for **both**. Copy the C++ form. [V — the discrepancy is verified
+> at afecc1194 (`swervebot/SwerveModule.java:122-123`); that it is a bug is inferred]
 
 ### 4.3 `SwerveControllerCommand` is gone
 
 Zero hits for `SwerveControllerCommand` or `swervecontrollercommand` anywhere in
 the checkout, in any language. There is also **no `HolonomicDriveController`**
 in `org.wpilib.math.controller`. [V] Trajectory following is demonstrated only
-via a `PathFollower` *stub* in `rebuiltcmdv3`. See §5 and §9.
-
----
-
-## 5. Trajectories: WPILib now ships the Choreo sample format
-
-This is a significant, unlisted find and it bears directly on the locked
-"Choreo for autonomous" decision.
-
-`~/dev/allwpilib/wpimath/src/main/java/org/wpilib/math/trajectory/` now contains
-`HolonomicSample`, `HolonomicTrajectory`, `DifferentialSample`,
-`DifferentialTrajectory`, `DrivetrainSplineTrajectory`, `TrajectorySample`, and
-a generic `Trajectory<SampleType>`. [V]
-
-```java
-@Json
-public class HolonomicSample extends TrajectorySample
-    implements StructSerializable, ProtobufSerializable {
-  @Json.Property("pose")         public Pose2d pose;
-  @Json.Property("velocity")     public ChassisVelocities velocity;
-  @Json.Property("acceleration") public ChassisAccelerations acceleration;
-```
-
-`HolonomicTrajectory` loads straight from JSON [V]:
-
-```java
-public static HolonomicTrajectory loadFromStream(InputStream stream) throws IOException {
-  return Jsonb.instance().type(HolonomicTrajectory.class).fromJson(stream);
-}
-public static HolonomicTrajectory loadFromFile(File file) throws IOException
-public static HolonomicTrajectory loadFromFile(String filename) throws IOException
-```
-
-and `Trajectory` gives you `sampleAt(double time)` / `sampleAt(Time time)`,
-`start()`, `end()`, `duration`, `transformBy`, `concatenate`, `relativeTo`. [V]
-
-`HolonomicSample.kinematicInterpolate` integrates with constant-acceleration
-kinematics [V]:
-
-```java
-// vₖ₊₁ = vₖ + aₖΔt
-// xₖ₊₁ = xₖ + vₖΔt + ½aₖ(Δt)²
-```
-
-**This is exactly the pose+velocity+acceleration triple Choreo emits.** [I]
-The practical consequence: `ChassisAccelerations` is not primarily a control
-input — **it is the acceleration channel of a trajectory sample**, and
-`kinematicInterpolate` is where it earns its keep. That resolves "what does
-`ChassisAccelerations` enable": trajectory samples that can be interpolated
-correctly between waypoints, and a per-sample acceleration you can feed into
-feedforward. [I]
-
-**Open question:** whether the on-disk JSON schema of `HolonomicTrajectory`
-matches Choreo's `.traj` format byte-for-byte, or whether a shim is needed. Not
-determined — see §9.
+via a `PathFollower` *stub* in `rebuiltcmdv3`. WPILib has no holonomic follower.
 
 ---
 
@@ -816,8 +631,8 @@ Also `Rotation3d.times(scalar)` is now defined as
 `SwerveDrivePoseEstimator3d`'s odometry buffer, and AprilTag pose
 interpolation/latency compensation. Slerp takes the shortest arc and preserves
 unit norm, so it is strictly better than the old component-wise lerp, which
-could produce non-unit quaternions and non-constant angular rates. If we stay on
-the 2D `SwerveDrivePoseEstimator` (recommended), this change is invisible to us.
+could produce non-unit quaternions and non-constant angular rates. This repo uses
+`SwerveDrivePoseEstimator3d` (ADR 0012), so it applies.
 
 ---
 
@@ -949,7 +764,8 @@ DCMotor getGearbox()
 double  getAngularPosition()      // rad
 double  getAngularVelocity()      // rad/s
 double  getAngularAcceleration()  // rad/s²
-double  getTorque() / getCurrentDraw() / getInputVoltage()
+double  getTorque() / getMotorCurrent() / getInputVoltage()   // getCurrentDraw was renamed
+double  getSupplyCurrent()        // reads the HAL battery voltage
 void    setInputVoltage(double volts)   // clamps to RobotController.getBatteryVoltage()
 void    update(double dt)               // inherited from LinearSystemSim
 ```
@@ -1032,8 +848,8 @@ schema depends on module count. Use
 are **gone**; `EpilogueConfiguration.backend` is now
 `EpilogueConfiguration.table` (a `TelemetryTable`). [V]
 
-For our explicit-logging, no-replay strategy, the static `Telemetry` facade is
-exactly the right shape — no publisher objects to hold: [V]
+The static `Telemetry` facade needs no publisher objects (this repo injects a `TelemetryTable`
+instead; ADR 0003): [V]
 
 ```java
 Telemetry.log("Drive/ModuleVelocities", moduleVelocities);  // SwerveModuleVelocity[] -> struct array
@@ -1051,127 +867,6 @@ manual control. [V]
 
 ---
 
-## 9. Key takeaways for this project
-
-1. **Rename everything before writing a line.** `ChassisSpeeds` →
-   `ChassisVelocities`, `SwerveModuleState` → `SwerveModuleVelocity`,
-   `edu.wpi.first` → `org.wpilib`. Every LLM completion and every internet
-   snippet will be wrong. Consider a project glossary / CLAUDE.md note so agents
-   working in this repo don't reintroduce 2025 names.
-
-2. **Adopt a strict value-type discipline.** Never write to a `.vx` / `.velocity`
-   / `.distance` field. Always reassign the result. `@NoDiscard` catches most of
-   it at compile time — do not suppress it.
-
-3. **Standardise the drive pipeline** as:
-   `deadband(Vector) → copyDirectionPow(Vector) → scale → ChassisVelocities →
-   toRobotRelative(gyro) → discretize(period) → toSwerveModuleVelocities →
-   desaturateWheelVelocities → per-module optimize().cosineScale()`.
-   Wrap this in one method so it cannot be got wrong per-call-site.
-
-4. **Use the circular `Vector<R>` deadband and `copyDirectionPow`** for the
-   translation stick, and the scalar versions for rotation. This is strictly
-   better than per-axis shaping and it's now first-class in the library.
-
-5. **Fix the example's feedforward bug in our port:** feed the *optimized*
-   velocity to both the drive PID and the drive feedforward.
-
-6. **Beware `getRotations()` on REV hardware.** Either configure SPARK position
-   wrapping to `-0.5 .. 0.5`, or normalise with
-   `MathUtil.inputModulus(x, 0, 1)`. Pick one, write it down, apply it in exactly
-   one place.
-
-7. **Never use `Rotation2d.times()`/`div()` for angle scaling.** Do the
-   arithmetic in doubles; construct the Rotation2d last.
-
-8. **For continuous heading (cable-twist guard, spin counters), read the Pigeon2
-   continuous yaw signal directly** — do not round-trip through `Rotation2d`.
-
-9. **Feedforward: use `SimpleMotorFeedforward.calculate(current, next)`.** The
-   acceleration-taking overload is gone. Sample the Choreo trajectory at `t` and
-   `t + dt` and feed the velocity pair. Reserve
-   `toSwerveModuleAccelerations(accels, omega)` for logging and analysis unless
-   we specifically need the centripetal term — and if we do, remember to project
-   the acceleration onto the module heading and to **never** call the
-   zero-ω `toWheelAccelerations`.
-
-10. **We must build our own swerve sim.** Budget for it: 8 × `DCMotorSim`
-    (4 drive + 4 steer), `Models.flywheelFromPhysicalConstants` for drive and
-    `Models.singleJointedArmFromPhysicalConstants` for steer,
-    `DCMotor.getNeoVortex(1)` / `getNEO(1)`, plus a chassis integrator built on
-    `SwerveDriveKinematics.toChassisVelocities`.
-
-11. **Use `org.wpilib.telemetry.Telemetry.log(...)` for explicit logging.** It
-    auto-detects `StructSerializable` and `StructSerializable[]`, so logging
-    module states and poses is one line each with no publisher plumbing.
-
-12. **`HolonomicTrajectory` / `HolonomicSample` in wpimath is Choreo-shaped.**
-    Investigate before adding the ChoreoLib vendordep — WPILib may already give
-    us loading, sampling, and interpolation for free.
-
----
-
-## 10. Things that invalidate or complicate a locked decision
-
-| Locked decision | Status | Detail |
-|---|---|---|
-| **WPILib built-in swerve** | ✅ Holds, with a gap | Kinematics/odometry/estimator are all there and improved. But there is **no swerve simulation** and **no `SwerveControllerCommand` / `HolonomicDriveController`** — we write both ourselves. |
-| **Choreo for autonomous** | ⚠️ **Needs a decision** | WPILib now ships `HolonomicTrajectory` + `HolonomicSample` (pose + `ChassisVelocities` + `ChassisAccelerations`) with JSON loading and kinematic interpolation. This may replace ChoreoLib entirely, or may need a schema shim. **Unplanned decision: WPILib-native trajectory loading vs. ChoreoLib vendordep.** |
-| **Commands v3** | ✅ Holds | `org.wpilib.command3` is real (`Mechanism`, `Coroutine`, `Scheduler`, `Trigger`, `StateMachine`, `CommandGamepad`). But the only Commands v3 swerve example is a teaching stub that omits discretize/desaturate/optimize and would throw at class-init. **We are writing the first real one.** |
-| **TimedRobot** | ⚠️ Note | The Commands v3 example uses `org.wpilib.framework.OpModeRobot` with `@Teleop`/`@Autonomous` op-modes, not `TimedRobot`. TimedRobot still exists at `org.wpilib.framework.TimedRobot` and the two v2-style swerve examples use it. **Unplanned decision: `TimedRobot` + Commands v3 vs. `OpModeRobot`.** Worth confirming they compose. |
-| **Explicit telemetry logging** | ✅ Holds, better than expected | New `org.wpilib.telemetry.Telemetry` static facade with struct auto-detection is exactly this shape. Note Epilogue's backend API changed (`.backend` → `.table`). |
-| **REV NEO/Vortex on SPARK** | ⚠️ Watch | `DCMotor.getNEO` / `getNeo550` / `getNeoVortex` all present. But `Rotation2d.getRotations()` ∈ `[-0.5, 0.5]` vs. REV absolute encoder `[0, 1)` is a real mismatch that needs an explicit project convention. |
-| **CTRE Pigeon2** | ✅ Holds | Nothing WPILib-side blocks it; `Odometry`/`PoseEstimator` want a `Rotation2d`, which Pigeon2 provides. Just don't use it for continuous accumulated yaw. |
-| **Java 25** | ❓ Unverified | Did not check the toolchain config. Source uses Java 21 pattern-matching switches; nothing observed that requires or forbids 25. |
-
----
-
-## 11. Open questions / unknowns
-
-1. **Choreo ↔ `HolonomicTrajectory` schema compatibility.** Does a Choreo
-   `.traj` file deserialise directly via
-   `HolonomicTrajectory.loadFromFile(...)`? The JSON property names are
-   `pose` / `velocity` / `acceleration` with nested `Pose2d` / `ChassisVelocities`
-   / `ChassisAccelerations` — plausible but unverified. **This is the highest-value
-   follow-up.**
-
-2. **Is there a ChoreoLib 2027 at all yet?** Not checked. If WPILib absorbed the
-   format, ChoreoLib may be thin or unnecessary.
-
-3. **What replaces `SwerveControllerCommand` / `HolonomicDriveController`?**
-   Nothing found in `org.wpilib.math.controller`. Is a holonomic path-following
-   controller planned for a later alpha, or is it now considered team-owned code?
-   (`LTVUnicycleController` and `LTVDifferentialDriveController` still exist for
-   differential.) The new `AntiTipping` controller
-   (`org.wpilib.math.controller.AntiTipping`, `calculate(Rotation3d attitude)` →
-   `ChassisVelocities`) suggests WPILib is still adding holonomic control pieces.
-
-4. **`TimedRobot` + Commands v3 composition.** The v3 example uses `OpModeRobot`.
-   Does `Scheduler.getDefault().run()` in `TimedRobot.robotPeriodic()` work as
-   expected, and do we lose anything (op-mode annotations, `OpModeFetcher`)?
-   `design-docs/commands-v3.md` and `design-docs/opmodes.md` in the checkout
-   should answer this — not yet read.
-
-5. **Java 25 toolchain.** Does the 2027 GradleRIO / vendordep chain accept
-   Java 25? Not checked.
-
-6. **REV 2027 vendordep API.** Whether SPARK's position-wrapping config exposes a
-   `-0.5 .. 0.5` range cleanly, and what its 2027 API looks like. Out of scope
-   for this checkout.
-
-7. **`SwerveDrivePoseEstimator` 1.5 s buffer.** Hardcoded, not configurable. If
-   our vision latency budget ever exceeds that we have no knob. Unclear whether
-   this is intentional or an alpha simplification.
-
-8. **Is the `swervebot` feedforward sign discrepancy an upstream bug?** The
-   Java/C++ divergence is verified; whether it is known upstream is not. Worth
-   filing.
-
-9. **`SwerveModuleAccelerationStruct.getTypeName()` returns the plural
-   `"SwerveModuleAccelerations"`.** Looks like a typo; it will surface under that
-   name in AdvantageScope/Glass. Not confirmed as intentional.
-
----
 
 ## Appendix: files read
 

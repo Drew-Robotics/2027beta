@@ -34,11 +34,12 @@ of 41.1 ms and 32.9 ms. These do not shrink with the period, so the same event
 costs 4x as many iterations at 200 Hz.
 
 **The watchdog does not see a missed deadline.** `m_watchdog` is reset at the
-top of `loopFunc` (`OpModeRobot.java:610`) and measures only work *inside* it.
-The 32.9 ms wake gap swallowed six iterations at 5 ms and produced no
-`opmode-loop-overrun` alert and no epoch dump. This is the same blind spot
-already recorded for an enabled op mode's `periodic()`, reached from a second
-direction. Wake-to-wake delta must be logged explicitly.
+top of `loopFunc` (`OpModeRobot.java:788` at afecc1194) and measures only work
+*inside* it. The 32.9 ms wake gap swallowed six iterations at 5 ms and produced
+no loop-overrun alert (`opmoderobot-loop-overrun` at afecc1194) and no epoch
+dump. Wake-to-wake delta must be logged explicitly. (An op mode's own
+`periodic()` was a second blind spot at alpha-7; since allwpilib #9761 it runs
+inside `loopFunc` under its own watchdog and `opmode-periodic-overrun` alert.)
 
 **High-rate odometry is not free.** REVLib's `SignalsConfig` sets status-frame
 periods per frame *group*. Polling `getPosition()` at 200 Hz against a 20 ms
@@ -108,9 +109,9 @@ rows are 87% of the traffic and are irreducible at 200 Hz.
 
 ⚠️ **Superseded as an allocation — the measurements above still stand.** This
 table was written before the loop placement was settled, and four of its rows
-have since changed. `docs/adr/0007-can-topology-and-frames.md` carries the
-current allocation, at **~3920 frames/s, 52–61%**, and records what each
-correction was:
+have since changed. The code (`DriveConstants`, `SwerveModule`) carries the
+current allocation; ADR 0007 as first written put it at **~3920 frames/s,
+52–61%**, and these were the corrections:
 
 - the eight Status2 rows split into four drive SPARKs on Status2 and four steer
   SPARKs on Status3, once steer closed on the analog encoder (#29);

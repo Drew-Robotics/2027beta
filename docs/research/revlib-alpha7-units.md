@@ -3,6 +3,11 @@
 **Research for:** [Drew-Robotics/2027beta#130](https://github.com/Drew-Robotics/2027beta/issues/130)
 **Date:** 2026-09-18
 
+> **Citations into other docs.** Line numbers and named sections cited here in an
+> ADR or another research doc are to that file as it stood at `97a830d`, before the
+> 2026-12 docs audit rewrote the ADRs and trimmed the research; read them with
+> `git show 97a830d:<path>`.
+
 ## Source and trust level
 
 - **[V] Verified** — I read it myself: vendor jar bytecode disassembled with `javap`, the
