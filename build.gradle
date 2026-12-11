@@ -104,17 +104,18 @@ tasks.register('mrcApiPreflight') {
             return
         }
 
-        // `accepts` is exactly the HAL's own check, MRC_CheckApiVersion(MRC_API_VERSION), so this
-        // asks no more than the robot program will. `ceiling` is only there to name a number in
-        // the failure, which is why it need not look above what we asked for. MRC_Bool is uint8_t.
-        // stderr is folded in because a box that cannot answer says why only on stderr.
+        // `status` is exactly the HAL's own check, MRC_CheckApiVersion(MRC_API_VERSION), so this
+        // asks no more than the robot program will. It is an MRC_Status (int32_t), not a boolean:
+        // 0 is success, -10 means this build is older than the image accepts and -11 newer
+        // (mrclib ApiVersion.h, MrcLibTypes.h). `accepts` only names the image's window in the
+        // failure. stderr is folded in because a box that cannot answer says why only on stderr.
         def probe = 'python3 -c \'import ctypes; ' +
             'f = ctypes.CDLL("/usr/lib/libMrcLib.so").MRC_CheckApiVersion; ' +
-            'f.argtypes = [ctypes.c_uint32]; f.restype = ctypes.c_uint8; ' +
-            "print(\"mrc-api accepts=%d ceiling=%d\" % (f(${requested}), " +
-            "max([v for v in range(${requested}) if f(v)], default=-1)))' 2>&1"
+            'f.argtypes = [ctypes.c_uint32]; f.restype = ctypes.c_int32; ' +
+            "print(\"mrc-api status=%d accepts=%s\" % (f(${requested}), " +
+            "\",\".join(str(v) for v in range(64) if f(v) == 0) or \"none\"))' 2>&1"
         def answer = discovery.activeContext.execute(probe)?.result ?: ''
-        def reply = answer =~ /mrc-api accepts=(\d) ceiling=(-?\d+)/
+        def reply = answer =~ /mrc-api status=(-?\d+) accepts=([\d,]+|none)/
         if (!reply) {
             // A check that could not run must not block a deploy that would otherwise work.
             logger.warn("MRC preflight skipped: ${discovery.activeContext.friendlyString()} did not " +
@@ -122,17 +123,20 @@ tasks.register('mrcApiPreflight') {
             return
         }
 
-        if (reply[0][1] == '1') {
+        def status = reply[0][1] as int
+        if (status == 0) {
             logger.lifecycle("MRC API ${requested} requested, and the image accepts it.")
             return
         }
-        def ceiling = reply[0][2] as int
+        def verdict = [
+            '-10': 'the image is newer and no longer accepts it',
+            '-11': 'the image is older and does not accept it yet',
+        ].get(status as String, "the image answered status ${status}")
         throw new GradleException(
-            "MRC API mismatch: this build needs ${requested} (mrclib ${mrcLibVersion}) and the " +
-            (ceiling < 0 ? 'image accepts no version at all' : "image accepts up to ${ceiling}") +
-            '. Nothing was deployed. The OS image and WPILib are a pair — reflash the SystemCore ' +
-            'from LimelightVision/systemcore-os-public, or move the WPILib pin back to an alpha ' +
-            'the image accepts.')
+            "MRC API mismatch: this build needs ${requested} (mrclib ${mrcLibVersion}) and " +
+            "${verdict}; it accepts ${reply[0][2]}. Nothing was deployed. The OS image and " +
+            'WPILib are a pair — reflash the SystemCore from LimelightVision/systemcore-os-public, ' +
+            'or move the WPILib pin to one the image accepts.')
     }
 }
 
