@@ -35,7 +35,8 @@ A LONG, numbered list of user stories. Each user story should be in the format o
 1. As an <actor>, I want a <feature>, so that <benefit>
 
 <user-story-example>
-1. As a mobile bank customer, I want to see balance on my accounts, so that I can make better informed decisions about my spending
+1. As a driver, I want the robot to hold its heading while I strafe, so that I can line up on the scoring zone without correcting rotation by hand
+2. As a pit crew member, I want an alert when a swerve module's steer sensor disagrees with its encoder, so that I can fix the module before the next match
 </user-story-example>
 
 This list of user stories should be extremely extensive and cover all aspects of the feature.
@@ -48,8 +49,8 @@ A list of implementation decisions that were made. This can include:
 - The interfaces of those modules that will be modified
 - Technical clarifications from the developer
 - Architectural decisions
-- Schema changes
-- API contracts
+- Log schema changes
+- Units, frames and conventions at an interface
 - Specific interactions
 
 Do NOT include specific file paths or code snippets. They may end up being outdated very quickly.
