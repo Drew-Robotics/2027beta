@@ -91,10 +91,28 @@ Let names and small methods explain the normal case. Do not add public-method
 Javadoc or history links to code; link upstream bugs only when a workaround
 needs a removal condition.
 
+## Agent skills
+
+### Issue tracker
+
+GitHub issues on `Drew-Robotics/2027beta`, with native sub-issues and
+blocked-by. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five canonical labels, each named for its role. See
+`docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See
+`docs/agents/domain.md`.
+
 ## Documents
 
 - `docs/adr/` — architecture decisions.
 - `CONTEXT.md` — project glossary.
+- `docs/agents/` — how the agent skills use the tracker, labels and docs.
 - `docs/bench-runner.md` — the box the bench workflow runs on.
 - `docs/commands-v3-house-style.md` — command style.
 - `docs/research/` — sources and measurements.
