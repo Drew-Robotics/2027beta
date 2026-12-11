@@ -8,6 +8,7 @@ import org.wpilib.driverstation.Alliance;
 import org.wpilib.driverstation.MatchState;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Transform2d;
 import org.wpilib.math.kinematics.ChassisAccelerations;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.trajectory.HolonomicSample;
@@ -18,18 +19,32 @@ import org.wpilib.tunable.Tunables;
 public final class FieldConstants {
   public static final TunableBoolean MIRRORED = Tunables.addBoolean("Mirrored", false);
 
-  // Choreo paths use the 2026 blue-corner frame; this code uses field center.
-  private static final double HALF_LENGTH = 16.541 / 2;
-  private static final double HALF_WIDTH = 8.0692 / 2;
+  // WPILib's field frame is centred with +X toward the blue wall. Choreo still draws from the blue
+  // wall's right corner with +X toward red, which in WPILib's frame is this pose (Field.setOrigin,
+  // BLUE_ALLIANCE_WALL_RIGHT_SIDE). Choreo's field is 16.541 x 8.0692 m.
+  private static final Pose2d CHOREO_ORIGIN = new Pose2d(16.541 / 2, 8.0692 / 2, Rotation2d.PI);
+
+  // Before anything seeds it, the robot assumes it was switched on at field centre facing the red
+  // wall, so the gyro's zero is a field heading of a half turn.
+  public static final Pose2d BOOT_POSE = new Pose2d(0, 0, Rotation2d.PI);
 
   private FieldConstants() {}
 
-  public static double fromCornerX(double x) {
-    return x - HALF_LENGTH;
+  public static Pose2d fromChoreo(Pose2d choreo) {
+    return CHOREO_ORIGIN.plus(new Transform2d(choreo.getTranslation(), choreo.getRotation()));
   }
 
-  public static double fromCornerY(double y) {
-    return y - HALF_WIDTH;
+  public static HolonomicSample fromChoreo(HolonomicSample choreo) {
+    var turn = CHOREO_ORIGIN.getRotation();
+    return new HolonomicSample(
+        choreo.time,
+        fromChoreo(choreo.pose),
+        choreo.velocity.toFieldRelative(turn),
+        choreo.acceleration.toFieldRelative(turn));
+  }
+
+  public static Pose2d toChoreo(Pose2d field) {
+    return field.relativeTo(CHOREO_ORIGIN);
   }
 
   public static HolonomicTrajectory forCurrentAlliance(HolonomicTrajectory trajectory) {
@@ -52,7 +67,8 @@ public final class FieldConstants {
         trajectory.getSamples().stream().map(FieldConstants::flip).toList());
   }
 
-  // transformBy uses the first pose as its origin and does not rotate velocity or acceleration.
+  // Not HolonomicTrajectory.transformBy, which applies its transform in the first sample's frame
+  // rather than about the field's origin.
   private static HolonomicSample flip(HolonomicSample sample) {
     return new HolonomicSample(
         sample.time,

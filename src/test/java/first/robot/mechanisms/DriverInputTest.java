@@ -12,6 +12,7 @@ import static org.wpilib.units.Units.Volts;
 
 import first.robot.DriveConstants;
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
 
@@ -73,23 +74,34 @@ class DriverInputTest {
   private static final boolean RED = true;
   private static final boolean BLUE = false;
 
+  // +X is the blue wall for both alliances, so a blue driver's forward is -X and a red driver's is
+  // +X. Getting this wrong drives the robot at the driver.
   @Test
   void aBlueDriverPushingForwardsDrivesAtTheRedWall() {
     var velocities = Drive.driverVelocities(FORWARD, 0, 0, BLUE);
+
+    assertEquals(-DriveConstants.MAX_VELOCITY.in(MetersPerSecond), velocities.vx, 1e-9);
+    assertEquals(0, velocities.vy, 1e-9);
+  }
+
+  @Test
+  void aRedDriverPushingForwardsDrivesAtTheBlueWall() {
+    var velocities = Drive.driverVelocities(FORWARD, 0, 0, RED);
 
     assertEquals(DriveConstants.MAX_VELOCITY.in(MetersPerSecond), velocities.vx, 1e-9);
     assertEquals(0, velocities.vy, 1e-9);
   }
 
-  // The field is blue-origin for both alliances, so +x is the red wall whoever is driving and a
-  // red driver standing at that wall has to be handed its negative. Getting this wrong drives the
-  // robot at the driver, which is what it did.
+  // The gyro reads zero as switched on, facing the red wall, so a blue driver's forward on a robot
+  // nobody has turned yet is the robot's own forward.
   @Test
-  void aRedDriverPushingForwardsDrivesAwayFromTheRedWall() {
-    var velocities = Drive.driverVelocities(FORWARD, 0, 0, RED);
+  void aBlueDriverPushingForwardsDrivesAFreshlyBootedRobotForwards() {
+    var robotRelative =
+        Drive.driverVelocities(FORWARD, 0, 0, BLUE)
+            .toRobotRelative(Drive.fieldHeading(Rotation2d.ZERO));
 
-    assertEquals(-DriveConstants.MAX_VELOCITY.in(MetersPerSecond), velocities.vx, 1e-9);
-    assertEquals(0, velocities.vy, 1e-9);
+    assertEquals(DriveConstants.MAX_VELOCITY.in(MetersPerSecond), robotRelative.vx, 1e-9);
+    assertEquals(0, robotRelative.vy, 1e-9);
   }
 
   @Test

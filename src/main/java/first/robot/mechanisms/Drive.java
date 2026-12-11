@@ -192,6 +192,7 @@ public class Drive implements Mechanism {
 
     if (RobotBase.isSimulation()) {
       physics = new SwerveDriveSim(DriveConstants.simConfig());
+      physics.resetPose(FieldConstants.BOOT_POSE);
       gyroSim = gyro.getSimState();
       simDrift = Radians.zero();
       simYaw = Radians.zero();
@@ -570,11 +571,18 @@ public class Drive implements Mechanism {
       Supplier<ChassisVelocities> velocities, Consumer<ChassisVelocities> output) {
     return run(coroutine -> {
           while (true) {
-            output.accept(velocities.get().toRobotRelative(getGyroOrientation().toRotation2d()));
+            output.accept(
+                velocities
+                    .get()
+                    .toRobotRelative(fieldHeading(getGyroOrientation().toRotation2d())));
             coroutine.yield();
           }
         })
         .whenCanceled(this::stopModules);
+  }
+
+  static Rotation2d fieldHeading(Rotation2d gyroYaw) {
+    return FieldConstants.BOOT_POSE.getRotation().plus(gyroYaw);
   }
 
   private static ChassisVelocities driverVelocities(CommandGamepad driver, boolean onRed) {
@@ -584,13 +592,14 @@ public class Drive implements Mechanism {
   // Away from the driver station is +x and to the driver's left is +y, and both stick axes read
   // the other way round.
   //
-  // The field is blue-origin whichever alliance is driving, so +x is the red wall for both of
-  // them and a red driver's forward is -x. The axes and the alliance arrive as doubles because a
+  // WPILib's field frame puts +x at the blue wall whichever alliance is driving, so a blue
+  // driver's forward is -x and a red driver's is +x. The axes and the alliance arrive as doubles
+  // because a
   // CommandGamepad needs the HAL and DriverStationSim.setAllianceStationId segfaults the test
   // JVM: what cannot be reached from Tier 1 is what nobody checks.
   static ChassisVelocities driverVelocities(
       double leftY, double leftX, double rightX, boolean onRed) {
-    double perspective = onRed ? -1 : 1;
+    double perspective = onRed ? 1 : -1;
     return new ChassisVelocities(
         DriveConstants.MAX_VELOCITY.times(stick(-leftY) * perspective),
         DriveConstants.MAX_VELOCITY.times(stick(-leftX) * perspective),

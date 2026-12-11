@@ -29,8 +29,8 @@ public class SweepLeftAuto implements OpMode {
 
   // Where along the path the zone starts. A pose says it and the clock does not: a robot running
   // 300 ms late crosses the same line, and a time marker fires 300 ms short of it. Read off the
-  // path in Choreo, so it arrives in corner coordinates like the path does.
-  private static final Distance ZONE_LINE = Meters.of(FieldConstants.fromCornerX(4));
+  // path in Choreo, so it is compared in Choreo's frame, where the path runs toward +x.
+  private static final Distance ZONE_LINE = Meters.of(4);
 
   private final TelemetryTable autoLog = TelemetryRegistry.getTable("/Auto");
   private final Command routine;
@@ -54,12 +54,15 @@ public class SweepLeftAuto implements OpMode {
   // Made inside the routine, so the binding is scoped to it and goes when it does.
   private void bindZoneEntry(Robot robot) {
     // Measured against the path as it was drawn, so the line is in the same place on both
-    // alliances and on both sides. Compared raw, this threshold is -4.27 m against a red path
-    // running x +6.27 to +2.77, so the trigger is true on the first loop rather than at the zone.
+    // alliances and on both sides. Compared raw on red, the trigger is true on the first loop
+    // rather than at the zone.
     var pastZoneLine =
         new Trigger(
             () ->
-                FieldConstants.toAuthoredPathFrame(robot.poseEstimator.getEstimatedPose()).getX()
+                FieldConstants.toChoreo(
+                            FieldConstants.toAuthoredPathFrame(
+                                robot.poseEstimator.getEstimatedPose()))
+                        .getX()
                     >= ZONE_LINE.in(Meters));
     // Past the line is not across it, and only across it is a zone entry. onTrue counts a trigger
     // built already past as an edge and risingEdge() does not; see the house style, §11. This
