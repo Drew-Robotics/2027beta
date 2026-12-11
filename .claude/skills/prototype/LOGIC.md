@@ -20,7 +20,7 @@ Before writing code, write down what you're prototyping and the question it answ
 Use whichever answers the question soonest, not whichever is closest to production:
 
 - **A Python script** for questions about data: a log's signals, a curve fit, a quick model of a number. Read WPILOGs from `logs/` (or copied off the robot); `.github/bench/wpilog-stats.py` is a working parser to copy from. The file stores timestamps in microseconds.
-- **A throwaway JUnit test** for robot logic: a state machine, a command sequence, a follower, a kinematics question. It runs the real classes with one command (`./gradlew test --tests <Class>`) and prints state; it asserts nothing. Keep it to pure numbers where you can (Tier 1); if it needs the real `Robot`, call `HAL.initialize()` first (Tier 2, `docs/adr/0013-ci-and-test-strategy.md`).
+- **A throwaway JUnit test** for robot logic: a state machine, a command sequence, a follower, a kinematics question. It runs the real classes with one command (`./gradlew test --tests <Class>`) and prints state; it asserts nothing. Keep it to pure numbers where you can (Tier 1); if it needs the real `Robot`, call `HAL.initialize()` first (Tier 2, defined in `GLOSSARY.md`).
 - **A simulation run** when the question is how the robot behaves over time, or how it feels to drive: `./gradlew run` for the GUI and Driver Station, or a throwaway opmode the user can select there.
 
 ### 3. Isolate the logic in a portable module

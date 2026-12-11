@@ -23,7 +23,7 @@ Spend disproportionate effort here. **Be aggressive. Be creative. Refuse to give
 
 ### Ways to construct one, in roughly this order
 
-1. **Failing test** at whatever seam reaches the bug. A wrong number is a **Tier 1** JUnit test (pure numbers, a clock the test owns); a wiring bug (opmode, binding, scheduler) is a **Tier 2** test that calls `HAL.initialize()` first. Run one class with `./gradlew test --tests <Class>`. Tiers: `docs/adr/0013-ci-and-test-strategy.md`.
+1. **Failing test** at whatever seam reaches the bug. A wrong number is a **Tier 1** JUnit test (pure numbers, a clock the test owns); a wiring bug (opmode, binding, scheduler) is a **Tier 2** test that calls `HAL.initialize()` first. Run one class with `./gradlew test --tests <Class>`. Tiers: `GLOSSARY.md`.
 2. **Simulation run.** `./gradlew run` starts the sim with the GUI and Driver Station; `./gradlew commandLog` drives a scripted match headless and `./gradlew sysidLog` runs the characterisation routines, each leaving a WPILOG under `logs/`.
 3. **Read a WPILOG.** A small Python script over a log in `logs/` (or one copied off the robot) that prints the signal in question, so the loop is "run, read, compare". `.github/bench/wpilog-stats.py` is a working parser to start from. The **file** stores microseconds; the Java API is nanoseconds in both directions.
 4. **Bench sim-hitl.** `.github/bench/sim-hitl.sh` runs a `linuxarm64` sim build on the bench Pi and prints what it asserts; `real-hal-boot.sh` boots the real HAL there. See `docs/bench-runner.md`. Slow and shared, so reach for it only when the bug needs the Pi.

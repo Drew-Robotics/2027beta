@@ -1,8 +1,7 @@
 # The bench runner
 
-[ADR 0013](adr/0013-ci-and-test-strategy.md) decides what the bench workflow runs and what it
-asserts. This is the box it runs on, and it is the one piece of that ADR that is provisioning
-rather than design.
+[ADR 0013](adr/0013-ci-and-test-strategy.md) decides that the bench workflow never gates; the
+scripts in `.github/bench/` say what it runs and asserts. This is the box it runs on.
 
 There is one bench Pi, so the workflow can gate nothing. Nothing here should ever be made a
 required check.

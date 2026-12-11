@@ -259,7 +259,7 @@ class CommandLogTest {
   @Test
   void everySignalHereAsksToKeepItsDuplicates() {
     // Repeated command names are the normal case, so suppression would silently swallow a command
-    // that was scheduled twice in the same shape. ADR 0005 calls this mandatory for the events.
+    // that was scheduled twice in the same shape, and the events are the log reader's only record.
     assertTrue(keepsDuplicates(TYPES), TYPES);
     assertTrue(keepsDuplicates(COMMANDS), COMMANDS);
     assertTrue(keepsDuplicates(TIMESTAMPS), TIMESTAMPS);

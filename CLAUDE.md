@@ -132,7 +132,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See
 ## Documents
 
 - `docs/adr/` — architecture decisions.
-- `CONTEXT.md` — project glossary.
+- `GLOSSARY.md` — project glossary.
 - `docs/agents/` — how the agent skills use the tracker, labels and docs.
 - `docs/bench-runner.md` — the box the bench workflow runs on.
 - `docs/commands-v3-house-style.md` — command style.
