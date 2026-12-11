@@ -33,7 +33,9 @@ Look for the originating spec, in this order:
 
 ### 3. Identify the standards sources
 
-Search the repo for every file that documents how code should be written. When `CODING_STANDARDS.md` or `CONTRIBUTING.md` exists, it must be on the list.
+Search the repo for every file that documents how code should be written. In this repo the list always holds `CLAUDE.md`, `docs/commands-v3-house-style.md`, and the ADRs in `docs/adr/` that the diff touches; there is no `CODING_STANDARDS.md`.
+
+Two things already check every PR, so leave their ground to them: `./gradlew build` (spotless, checkstyle, PMD, SpotBugs, the tests), and the CI reviewer in `.github/review/prompt.md`, which reads the diff for WPILib 2027 field hazards from `CLAUDE.md`, the comment rule, and silently wrong units, signs, orderings and rotation ranges.
 
 On top of whatever the repo documents, the Standards axis always carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:
 
