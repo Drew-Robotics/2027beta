@@ -19,7 +19,7 @@ Use these terms exactly: don't substitute "component," "service," "API," or "bou
 
 **Depth**: leverage at the interface. The amount of behaviour a caller (or test) can exercise per unit of interface they have to learn. A module is **deep** when a large amount of behaviour sits behind a small interface, **shallow** when the interface is nearly as complex as the implementation.
 
-**Seam** _(Michael Feathers)_: a place where you can alter behaviour without editing in that place; the *location* at which a module's interface lives. Where to put the seam is its own design decision, distinct from what goes behind it. _Avoid_: boundary (overloaded with DDD's bounded context).
+**Seam** _(Michael Feathers)_: a place where you can alter behaviour without editing in that place; the *location* at which a module's interface lives. Where to put the seam is its own design decision, distinct from what goes behind it. _Avoid_: boundary (overloaded with DDD's bounded context). This repo's ADRs also name particular seams (the simulation seam, the vision seam) and reject an "IO seam"; those are seams in this same sense, and `GLOSSARY.md` defines them.
 
 **Adapter**: a concrete thing that satisfies an interface at a seam. Describes *role* (what slot it fills), not substance (what's inside).
 
@@ -70,25 +70,25 @@ Good interfaces make testing natural:
 
 1. **Accept dependencies, don't create them.**
 
-   ```typescript
+   ```java
    // Testable
-   function processOrder(order, paymentGateway) {}
+   PoseEstimate estimate(Pose2d odometry, VisionMeasurement vision) {}
 
    // Hard to test
-   function processOrder(order) {
-     const gateway = new StripeGateway();
+   PoseEstimate estimate(Pose2d odometry) {
+     var camera = new PhotonCamera("front");
    }
    ```
 
 2. **Return results, don't produce side effects.**
 
-   ```typescript
+   ```java
    // Testable
-   function calculateDiscount(cart): Discount {}
+   SwerveModuleVelocity[] toModuleVelocities(ChassisVelocities target) {}
 
    // Hard to test
-   function applyDiscount(cart): void {
-     cart.total -= discount;
+   void applyChassisVelocities(ChassisVelocities target) {
+     modules.forEach(m -> m.setVelocity(...));
    }
    ```
 
@@ -105,7 +105,7 @@ Good interfaces make testing natural:
 ## Rejected framings
 
 - **Depth as ratio of implementation-lines to interface-lines** (Ousterhout): rewards padding the implementation. We use depth-as-leverage instead.
-- **"Interface" as the TypeScript `interface` keyword or a class's public methods**: too narrow: interface here includes every fact a caller must know.
+- **"Interface" as the Java `interface` keyword or a class's public methods**: too narrow: interface here includes every fact a caller must know.
 - **"Boundary"**: overloaded with DDD's bounded context. Say **seam** or **interface**.
 
 ## Going deeper
