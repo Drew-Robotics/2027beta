@@ -12,7 +12,7 @@ examples.
 - `ChassisSpeeds` is now `ChassisVelocities`.
 - `SwerveModuleState` is now `SwerveModuleVelocity`.
 - `vxMetersPerSecond` and `vyMetersPerSecond` are now `vx` and `vy`.
-- `MathUtil` is now `math.util`; `LinearSystemId` is now `Models`.
+- `MathUtil` moved to `org.wpilib.math.util`; `LinearSystemId` is now `Models`.
 - `CANBus` is now `CANPort`; the maven artifact `commands3-java` is now
   `commandsv3-java`. The `org.wpilib.command3` package name did not change.
 - Geometry constants lost the `k` prefix: `Rotation2d.kZero` is `ZERO`, `kPi` is
@@ -24,22 +24,37 @@ examples.
 Field hazards that still compile:
 
 - The WPI clock is nanoseconds, not microseconds. `RobotController.getTime()`,
-  `getMonotonicTime()`, `getLoopStartTime()`, `wpi::Now()` and an alert's
+  `getMonotonicTime()`, `getLoopStartTime()`, `wpi::util::Now()` and an alert's
   `activeStartTime` all changed base in alpha-7 with no change of signature, so
   a stale `Microseconds.of(...)` is off by 1000 and still compiles. `Timer`
   still answers seconds.
 - The WPILOG *file* still stores microseconds. `DataLog` divides the
-  nanoseconds it is given, and `DataLogRecord.getTimestamp()` multiplies them
-  back, so the Java API is nanoseconds in both directions and only a
-  hand-rolled parser sees the microseconds on disk.
-- `Rotation2d` uses `[-0.5, 0.5]` rotations; the steer sensor uses `[0, 1)`.
-- Use the two-argument `ChassisAccelerations.toWheelAccelerations()` so it keeps
-  the centripetal term.
-- Coroutine cancellation runs `whenCanceled()`, not `finally`.
-- Coroutine loops must be `while`; `for (;;)` bypasses the missing-`yield` check.
+  nanoseconds it is given and `DataLogReader` multiplies them back, so
+  `DataLogRecord.getTimestamp()` is nanoseconds, as is WPILib's `datalog.py`.
+  Only a hand-rolled parser sees the microseconds on disk.
+- With no Driver Station attached, `DataLogManager` pauses the WPILOG after
+  about 10 s, and the file looks complete. Tests and bench runs that need the
+  log must attach one.
+- `Rotation2d` uses `[-0.5, 0.5]` rotations; the converted steer sensor uses
+  `[0, 1)`.
+- Use `SwerveDriveKinematics.toSwerveModuleAccelerations(accels, omega)`; the
+  one-argument `toWheelAccelerations(accels)` sets ω to zero and drops the
+  centripetal term.
+- Constructors that omit the period assume 20 ms: `PIDController`,
+  `ProfiledPIDController`, `SimpleMotorFeedforward`, `ElevatorFeedforward`,
+  `ArmFeedforward`. Pass the loop period. Count-based filters
+  (`LinearFilter.movingAverage`, `MedianFilter`) count 5 ms samples, so a window
+  copied from a 20 ms robot is a quarter as long.
+- Coroutine cancellation runs `whenCanceled()`, not `finally`. `whenExited()`
+  runs on every exit, cancelled or not.
+- Coroutine loops must be `while`; `for`, for-each and `do` loops bypass the
+  missing-`yield` check.
+- A test that builds no `RobotBase` logs every `Measure` as its `toString()`
+  unless it registers `UnitTelemetry`'s type handler itself (see
+  `PoseEstimatorTest`).
 
-`Alert` is `org.wpilib.util.Alert`. Its `id` is required and duplicate
-`(group, id)` values throw.
+`Alert` is `org.wpilib.util.Alert`. `Alert(text, level)` generates its own id;
+a duplicate `(group, id, level)` throws.
 
 ## REVLib 2027
 
@@ -67,7 +82,12 @@ Field hazards that still compile:
 ## Vendor deps
 
 GradleRIO refuses to configure if a vendordep's `wpilibYear` is not the exact
-year string of the WPILib being built against.
+year string it expects. GradleRIO alpha-8 still expects `2027_alpha7`, even
+though the WPILib build is alpha-8 and allwpilib's own JSONs now say
+`2027_beta1`.
+
+Do not re-import `CommandsV3.json` from allwpilib main: upstream says
+`2027_beta1`, and the build fails on the year.
 
 The WPILib vendordep marketplace now carries a `2027_alpha7` set, and both
 `REVLib.json` and `Phoenix6-26.70.0-alpha-2.json` are that set's files
@@ -78,7 +98,8 @@ either is safe:
 CTRE's own `jsonUrl` inside the Phoenix file still 404s; the marketplace is the
 working source for it.
 
-`photonlib.json` is the one file that still carries a hand-edited `wpilibYear`.
+Of the third-party files, `photonlib.json` is the one that still carries a
+hand-edited `wpilibYear`.
 PhotonVision has published nothing since `v2027.0.0-alpha-2`, whose upstream
 `wpilibYear` is `2027_alpha5`, and the marketplace has no photonlib in the
 alpha-7 set, so re-importing it reverts the field and the next build fails on
