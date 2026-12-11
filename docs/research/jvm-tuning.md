@@ -139,8 +139,9 @@ assembles a **23.7 MB** cache in a few seconds.
 
 ## Where JVM flags live
 
-Not in `robotCommand` by hand. `WPILibJavaArtifact` (GradleRIO 2027.0.0-alpha-6)
-carries a first-class `gcType` property and a `jvmArgs` list:
+Not in `robotCommand` by hand. `WPILibJavaArtifact` (GradleRIO 2027.0.0-alpha-6;
+re-read in alpha-8, where ZGC is still the default) carries a first-class
+`gcType` property and a `jvmArgs` list:
 
 ```gradle
 deploy { targets { systemcore { artifacts { wpilibJava {

@@ -116,7 +116,8 @@ public final class DriveConstants {
   public static final double DRIVE_VELOCITY_FACTOR = DRIVE_POSITION_FACTOR / 60;
 
   // The Thrifty analog is ratiometric and swings the full supply rail over one turn of the
-  // module, and the Flex's analog input reads to that same rail, so the two cancel.
+  // module, and the Flex's analog input reads to that same rail, so the two cancel. That holds only
+  // with the encoder's 3.3 V jumper left unsoldered.
   public static final Voltage STEER_SENSOR_SPAN = Volts.of(5);
   // Volts to module rotations. The analog seeds the steer encoder rather than closing a loop, so
   // this converts a reading and never a setpoint, and there is no velocity factor beside it:

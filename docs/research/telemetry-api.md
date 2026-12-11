@@ -8,6 +8,15 @@ Resolves [#2](https://github.com/Drew-Robotics/2027beta/issues/2).
 directly out of that source tree. Claims marked **INFERRED** are my reasoning on top of it.
 `docs.wpilib.org` was **not** used.
 
+**Re-checked against allwpilib `afecc1194`** (the build `build.gradle` pins) for the facts
+listed in this note; line numbers elsewhere are still those of `cafb0cc79` and have moved.
+What changed since: `DataLogManager`'s delete threshold is 200 MB and match logs are never
+deleted (§8); `SchedulerEvent` carries `timestampNanos` and gained `ForkFailure` (§12a);
+invalid property JSON raises a warning, not a silent drop (§13); `Alert(text, level)` now
+generates its own id, and the duplicate check keys on level too (§7); mrclib installs an alert
+backend (§7). The project has since chosen `OpModeRobot` (ADR 0001) and the explicit
+`MultiTelemetryBackend` (ADR 0005), so the takeaways that weighed those choices are gone.
+
 Absolute paths below are given relative to nothing — they are literal paths on this machine.
 
 ---
@@ -19,13 +28,11 @@ Absolute paths below are given relative to nothing — they are literal paths on
 - The intended explicit call is `Telemetry.log(name, value)` (static, root table) or
   `table.log(name, value)` on a `TelemetryTable` you hold.
 - **`Alert` DOES exist in this alpha.** AdvantageKit's claim is wrong for alpha-7. It has been
-  *moved and rewritten* (`org.wpilib.util.Alert`, JNI-backed, new mandatory `id` parameter).
-  See §7 — this is the single biggest correction to our plan.
+  *moved and rewritten* (`org.wpilib.util.Alert`, JNI-backed, with an `id` parameter). See §7.
 - **`MockTelemetryBackend` makes telemetry fully unit-testable**, and there are two ways to do it:
   a global-registry way and a much better dependency-injected way (§6).
 - **Nothing writes a WPILOG by default.** `DataLogTelemetryBackend` exists but WPILib itself
-  never registers it. The practical path to a `.wpilog` is `DataLogManager.start()`, which
-  captures NetworkTables (including everything telemetry publishes under `/Telemetry`). See §8.
+  never registers it. This project registers it itself, beside the NT backend (ADR 0005). See §8.
 - **Epilogue has been rewritten on top of telemetry.** Its own backend layer (`EpilogueBackend`,
   `NTEpilogueBackend`, `FileBackend`, `LazyBackend`) is **deleted**; generated loggers now emit
   `TelemetryTable.log(...)`. Telemetry does not depend on Epilogue in any direction (§11).
@@ -413,18 +420,21 @@ This was the flagged question. **VERIFIED in source**, present and functional:
 
 1. **Package moved**: `edu.wpi.first.wpilibj.Alert` → **`org.wpilib.util.Alert`** (it is now in
    `wpiutil`, not `wpilibj` — so it is available to any module).
-2. **New mandatory `id` parameter.** Constructors (VERIFIED, `Alert.java:80-97`):
+2. **New `id` parameter.** Constructors at `cafb0cc79` (VERIFIED, `Alert.java:80-97`):
    ```java
    public Alert(String id, String text, Level level);                 // group defaults to "Alerts"
    public Alert(String group, String id, String text, Level level);
    ```
    The old API was `Alert(String text, AlertType type)` / `Alert(String group, String text,
-   AlertType type)`. **There is no text-only constructor any more.**
+   AlertType type)`. At `afecc1194` an `Alert(String text, Level level)` constructor is back and
+   generates an `auto-N` id (`Alert.java:90-104`, b2e8de97f #9755).
 3. **`AlertType` → `Alert.Level`**, and the constants renamed:
    `kError/kWarning/kInfo` → **`HIGH` / `MEDIUM` / `LOW`** (VERIFIED, `Alert.java:35-63`).
 4. **It is now `AutoCloseable` and JNI/native-backed.** Alerts live in a process-global native
    registry (`AlertManager` in `Alert.cpp`), not in a NetworkTables `Sendable`.
-5. **Duplicate `(group, id)` throws.** VERIFIED,
+5. **Duplicate `(group, id, level)` throws.** The native check compares level too
+   (`Alert.cpp:132-137` at `afecc1194`), so the same `(group, id)` at another level does not.
+   VERIFIED,
    `wpiutil/src/test/java/org/wpilib/util/AlertTest.java:163-179`:
    ```java
    @Test
@@ -489,22 +499,18 @@ Also **VERIFIED**: `OpModeRobot` raises a loop-overrun alert
 m_loopOverrunAlert = new Alert(..., Alert.Level.MEDIUM);
 m_watchdog = new Watchdog(Seconds.of(m_period), () -> m_loopOverrunAlert.set(true));
 ```
-`IterativeRobotBase` / `TimedRobot` do **not** — they still call
-`DriverStationErrors.reportWarning("Loop time of " + m_period + "s overrun\n", false)`
-(`IterativeRobotBase.java:347-349`). See §11, this matters for our TimedRobot choice.
+At `afecc1194` its id is `opmoderobot-loop-overrun`, and the op mode's own `periodic()` has a
+second watchdog with alert `opmode-periodic-overrun` (`OpModeRobot.java:562-572`).
+`IterativeRobotBase` / `TimedRobot` only print a DS warning.
 
-### Open: how alerts reach a dashboard
+### How alerts reach a dashboard
 
-**VERIFIED**: `Alert.h:54-70` defines a pluggable `WPI_AlertBackend` (function pointers
-`createAlert` / `destroyAlert` / `setAlertActive` / `setAlertText` / `getAlerts` …) with
-`WPI_SetAlertBackend()` / `WPI_GetAlertBackend()` at `:185-192`. The default in-tree backend
-just stores them in a process-global vector.
-
-**I could not find any code in the allwpilib tree that publishes alerts to NetworkTables.**
-Grepping the whole repo for alert consumers turns up only `AlertSim`, `AlertDataJNI`, the tests,
-and `DriverStationBackend`'s internal joystick alerts. **INFERRED:** the real dashboard
-integration is supplied out-of-tree by the SystemCore/DS runtime installing an alert backend, or
-it is not wired up yet in alpha-7. This is the one genuinely open item on alerts (§13).
+`Alert.h` defines a pluggable `WPI_AlertBackend` (function pointers `createAlert` /
+`destroyAlert` / `setAlertActive` / `setAlertText` / `getAlerts` …) with
+`WPI_SetAlertBackend()`. The default in-tree backend just stores them in a process-global
+vector. At `afecc1194`, `hal/src/main/native/cpp/mrclib/MrcLibAlert.cpp:421-432` installs an
+mrclib backend on SystemCore. **INFERRED:** that is the route to the DS, where
+`ds-headless-control.md` §8 saw alerts under `/Dscomm/Alerts` (executed on the bench).
 
 ---
 
@@ -522,7 +528,7 @@ public class DataLogTelemetryBackend implements TelemetryBackend {
 Grepping the whole tree (excluding `/build/`) for constructions of it: the only hits are the
 class itself and `wpilibj/src/test/java/org/wpilib/backend/DataLogTelemetryBackendTest.java:47`.
 **`RobotBase` registers only the NetworkTables backend.** So a stock 2027 robot program writes
-telemetry to NT and to no file.
+telemetry to NT and to no file. This project uses Option 2 below (ADR 0005).
 
 ### Two ways to get telemetry into a `.wpilog`
 
@@ -542,7 +548,7 @@ Since telemetry publishes to `/Telemetry/...` in NT, `DataLogManager.start()` al
 everything into the file under `NT:/Telemetry/...`. **INFERRED but strongly implied:** this is
 the intended default path for most teams.
 
-**Option 2 (direct, what we probably want) — register a fan-out backend ourselves:**
+**Option 2 (direct, what `Robot` does) — register a fan-out backend ourselves:**
 
 ```java
 TelemetryRegistry.registerBackend("",
@@ -556,18 +562,22 @@ This is exactly the shape exercised in `TelemetryTableTest.java:1368-1371`
 disk on its own schedule and does not depend on NT publish/dedup semantics or NT being up; you
 can also then `DataLogManager.logNetworkTables(false)` to avoid double-writing everything.
 
-### File locations and rotation (VERIFIED, `DataLogManager.java`)
+### File locations and rotation (VERIFIED at `afecc1194`, `DataLogManager.java`)
 
-- Default dir (`makeLogDir`, `:241-271`): prefers a mounted USB at **`/u/logs`** if writable,
+- Default dir (`findUsbLogDir`, `:288-337`): prefers a mounted USB at **`/u/logs`** if writable,
   else **`/home/systemcore/logs`** on a real robot (note: **SystemCore**, not `/home/lvuser`),
-  else `<operating dir>/logs` in sim.
-- Filenames (`:40-48`, `makeLogFilename` `:273-286`): starts as
-  `WPILIB_TBD_{16 hex}.wpilog`, renamed on DS connect to `WPILIB_yyyyMMdd_HHmmss.wpilog` (UTC),
-  and to `WPILIB_yyyyMMdd_HHmmss_{event}_{match}.wpilog` when FMS supplies a match number.
-- Startup deletes all leftover `WPILIB_TBD_*.wpilog`.
-- Free-space guard (`:107, 340-...`): `FREE_SPACE_THRESHOLD = 50_000_000L`,
-  `FILE_COUNT_THRESHOLD = 10` — deletes oldest `WPILIB_*.wpilog` until 50 MB free **or** 10
-  files remain.
+  else `<operating dir>/logs` in sim. A log that started on internal storage moves itself to
+  USB mid-session if the file is 10 MB or less (`:38-41, 480-485`).
+- Filenames (`:534-546`): starts as `WPILIB_TBD_{16 hex}.wpilog`, renamed on DS connect to
+  `WPILIB_yyyyMMdd_HHmmss.wpilog` (UTC), and to
+  `WPILIB_yyyyMMdd_HHmmss_{event}_{P|Q|E|T}{match}.wpilog` when FMS supplies a match.
+- Startup deletes all leftover `WPILIB_TBD_*.wpilog` (`:153-165`).
+- Free-space guard (`deleteOldLogs`, `:400-432`, once at startup): threshold **200 MB**
+  (`:75`), `FILE_COUNT_THRESHOLD = 10` (`:76`). It deletes the oldest non-match logs; **match
+  logs and their rotated segments are never deleted** (`isMatchLog`, `:78-107`). A MEDIUM
+  low-space alert fires under 400 MB (`:379-390`).
+- With no DS, the manager pauses the log after about 10 s (`:488-497`) and resumes when one
+  connects.
 - Default flush period is `0.25` s (`start()` → `start("", "", 0.25)`).
 - `DataLogManager.getLog()` returns the managed `DataLog`, auto-starting if needed.
 - `DataLogManager.log(String)` appends to a `"messages"` `StringLogEntry` **and** prints to stdout.
@@ -786,15 +796,15 @@ What v3 offers instead (VERIFIED, `commandsv3/src/main/java/org/wpilib/command3/
   `Telemetry.log("Scheduler", Scheduler.getDefault(), Scheduler.proto)`.
 - `SchedulerEvent` is a sealed interface with records `Scheduled`, `Mounted`, `Yielded`,
   `Completed`, `CompletedWithError(Command, Throwable, long)`, `Canceled`,
-  `Interrupted(Command, Command interrupter, long)` — each carrying `timestampMicros`
-  (VERIFIED, `SchedulerEvent.java:17-90`).
+  `Interrupted(Command, Command interrupter, long)` — each carrying a timestamp, which at
+  `afecc1194` is `timestampNanos` (`SchedulerEvent.java:29`). `ForkFailure` was added since
+  (`:101`).
 - `Mechanism` is a bare `public interface Mechanism` — it does **not** extend `TelemetryLoggable`
   (VERIFIED, `Mechanism.java:21`).
 
 **Implication for us:** since we rejected AdvantageKit and have no replay, "what command was
-running when it broke" is not free. We must write a `SchedulerEvent` listener that logs every
-event — especially `CompletedWithError`, which is otherwise the only place a command exception
-surfaces. Budget a work item for it.
+running when it broke" is not free. `CommandLog` is the `SchedulerEvent` listener that logs
+every event, including `CompletedWithError` and `ForkFailure`.
 
 ### 12b. A whole new `org.wpilib.tunable` module we hadn't planned for
 
@@ -820,21 +830,10 @@ It mirrors the telemetry architecture exactly (prefix-routed pluggable backends,
 relevant to config-as-code.** `Selectable` is presumably the auto-chooser replacement. We had
 not scoped this. It deserves its own research issue.
 
-### 12c. TimedRobot vs OpModeRobot — a real, but non-blocking, difference
+### 12c. TimedRobot vs OpModeRobot
 
-`TimedRobot` still exists (`~/dev/allwpilib/wpilibj/src/main/java/org/wpilib/framework/TimedRobot.java`),
-so **the locked "TimedRobot + Commands v3" decision is workable** — I found no hard coupling
-forcing `OpModeRobot`.
-
-But two observations (VERIFIED):
-- WPILib's Commands-v3 examples (`rebuiltcmdv3`, `commandv3skeleton`, `hatchbotcmdv3`) use
-  `OpModeRobot`, and there is a `design-docs/opmodes.md`. The v3 API surface includes
-  `OpModeFetcher`, `BindingScope`, `SchedulerEvent` — built with opmodes in mind.
-- **`OpModeRobot` raises a loop-overrun `Alert`; `TimedRobot`/`IterativeRobotBase` only print a
-  DS warning.** If we stay on TimedRobot we lose that alert and should raise it ourselves.
-
-Not evidence the decision is unworkable — just that we're off the paved path and will hand-roll
-a bit more.
+Resolved: `Robot` extends `OpModeRobot` (ADR 0001), which also brings the loop-overrun alerts
+(§7).
 
 ### 12d. `Sendable` is gone — audit vendor libraries before committing to REV/CTRE
 
@@ -869,60 +868,42 @@ Not a telemetry finding, but it will dominate porting effort.
 
 ## 13. Key takeaways for this project
 
-1. **`Alert` exists — delete that risk from the map.** But update every planned call site:
-   `org.wpilib.util.Alert`, `Alert.Level.HIGH/MEDIUM/LOW`, and a **mandatory unique `id`**.
-   Duplicate `(group, id)` throws `AlertException`, so any loop that creates per-device alerts
+1. **`Alert`:** `org.wpilib.util.Alert`, `Alert.Level.HIGH/MEDIUM/LOW`. A duplicate
+   `(group, id, level)` throws `AlertException`, so any loop that creates per-device alerts
    must generate unique ids. Alerts are `AutoCloseable`.
 2. **Alerts are already the fault channel for telemetry itself.** `RobotBase` turns every
-   `TelemetryRegistry.reportWarning` into a MEDIUM alert in group `"Telemetry"`. Our
-   apply+verify+alert config loop should use the same `Alert` API so everything lands in one
-   place. Consider a `"Config"` alert group.
+   `TelemetryRegistry.reportWarning` into a MEDIUM alert in group `"Telemetry"`.
 3. **Telemetry IS unit-testable — use the injected-table seam, not the global registry.**
-   `new TelemetryTable(new MockTelemetryBackend())` bypasses all global state. Make subsystems
-   take a `TelemetryTable` in their constructor. This is the single highest-leverage design
-   decision in this doc.
-4. **Decide the WPILOG path explicitly, and soon.** Nothing writes a file by default.
-   Either (a) `DataLogManager.start()` and rely on NT capture, or (b) register
-   `MultiTelemetryBackend(NT, DataLog)` and `logNetworkTables(false)`. Given "no replay, logs
-   must be deliberate and complete", **(b) is the better fit** — it decouples the on-disk record
-   from NT connectivity and from NT's dedup behaviour.
-5. **`keepDuplicates` matters more for us than for most teams.** With no replay, a constant-value
+   `new TelemetryTable(new MockTelemetryBackend())` bypasses all global state; mechanisms take a
+   `TelemetryTable` in their constructor (ADR 0003).
+4. **`keepDuplicates` matters more for us than for most teams.** With no replay, a constant-value
    signal producing zero samples can make a post-match log ambiguous. Opt in for anything where
    "it was still X at time T" is the question.
-6. **Implement `TelemetryLoggable` on subsystems/records; prefer primitive overloads in loops.**
-   Enums and records fall back to `toString()` — acceptable, but know it.
-7. **Never log a `Collection` without an element type.** `Telemetry.log(name, list)` throws a
-   checked exception; the generic path silently warns and drops.
-8. **Budget work for Commands-v3 telemetry — it does not exist.** Log `Scheduler.proto`
-   snapshots each loop *and* attach a `SchedulerEvent` listener (especially for
-   `CompletedWithError`). One-shot commands are invisible to the proto snapshot.
-9. **`setProperty` values must be JSON.** `"\"meters\""` not `"meters"`. Both backends silently
-   reject invalid JSON.
-10. **Scope a follow-up on `org.wpilib.tunable`.** It is the config-as-code / dashboard-tuning
-    half of this story and mirrors the telemetry architecture (including `MockTunableBackend`).
-11. **`Measure` logging depends on `RobotBase` being constructed.** In unit tests that call
-    `TelemetryRegistry.reset()`, re-register the `Measure` handler or your units silently become
-    `toString()` strings.
-12. **If we keep TimedRobot, hand-roll the loop-overrun alert** that `OpModeRobot` gets for free.
-13. **Audit the REV and CTRE 2027 vendordeps for `Sendable` removal early.** It's gone from
-    WPILib. Plan on writing our own `TelemetryLoggable` wrappers for SPARK and Pigeon2
-    regardless — that's the "deliberate and complete" answer anyway.
-14. **Our explicit-logging decision is well-supported and low-risk.** Epilogue depends on
-    telemetry, not the reverse; `wpilibj` doesn't depend on Epilogue at all; and dozens of
-    WPILib examples log with zero annotations. We can ignore Epilogue entirely.
+5. **Prefer primitive overloads in loops.** Enums and records fall back to `toString()`.
+6. **Never log a `Collection` without an element type.** `Telemetry.log(name, list)` throws a
+   checked exception; the generic path warns (a "Telemetry" alert) and drops it.
+7. **`setProperty` values must be JSON.** `"\"meters\""` not `"meters"`. Invalid JSON is
+   rejected with a warning (`DataLogTelemetryBackend.java:154-156`,
+   `NetworkTablesTelemetryBackend.java:257-258`), which `RobotBase` turns into a "Telemetry"
+   alert.
+8. **`org.wpilib.tunable`** mirrors the telemetry architecture (including
+   `MockTunableBackend`) for remote-settable values.
+9. **`Measure` logging depends on `RobotBase` being constructed.** In unit tests that call
+   `TelemetryRegistry.reset()`, re-register the `Measure` handler or your units silently become
+   `toString()` strings.
+10. **Vendor devices may not implement `TelemetryLoggable`.** Log the signals you care about
+    explicitly.
+11. **Explicit logging needs no Epilogue.** Epilogue depends on telemetry, not the reverse.
 
 ---
 
 ## 14. Open questions / unknowns
 
-1. **How do alerts actually reach a dashboard in alpha-7?** Nothing in the allwpilib tree
-   publishes them to NT. `Alert.h` exposes a pluggable `WPI_AlertBackend`, so the integration is
-   presumably supplied by the SystemCore/DS runtime out-of-tree — **unverified**. If it isn't
-   wired yet, our alerts may be invisible on the dashboard even though the API works. Worth
-   testing on real hardware or in Glass before we depend on it.
+1. ~~How do alerts reach a dashboard?~~ **Answered:** mrclib installs an alert backend (§7),
+   and the bench saw alerts on the DS (`ds-headless-control.md` §8).
 2. **No published performance numbers.** The JMH harness exists but no results are committed.
    Per-call ns/op and allocation-per-log are unknown. Our loop budget is guesswork until measured.
-3. **No WPILib guidance on logging volume in a 20 ms loop.** `design-docs/` says nothing about
+3. **No WPILib guidance on logging volume per loop.** `design-docs/` says nothing about
    telemetry.
 4. **`Selectable` semantics unexamined** — is it the `SendableChooser` replacement? Not read.
 5. **The `.wpilog` binary format spec** was not located in-tree in this pass; the record and
@@ -931,14 +912,11 @@ Not a telemetry finding, but it will dominate porting effort.
    processor emits `TelemetryTable.log(...)`. One minor loose end: `epilogue-processor/build.gradle`
    still declares `api project(':commandsv2')`, which appears vestigial but was not exhaustively
    verified.
-6b. **Have REV and CTRE shipped 2027 vendordeps yet, and have they ported off `Sendable`?**
-   Not answerable from this checkout. Blocks nothing today but should be checked before the
-   hardware bring-up work starts.
 7. **`TelemetryRegistry` thread-safety in anger.** The source has careful generation-counter and
    retry loops around backend re-registration, implying re-registering backends at runtime is
    supported but subtle. If we ever swap backends mid-match (e.g. enable debug logging on the
    fly), test it hard.
-8. **Alpha-7 is not final.** All of the above is a moving target; re-verify against the beta.
+8. **Not final.** All of the above is a moving target; re-verify against the beta.
 
 ---
 

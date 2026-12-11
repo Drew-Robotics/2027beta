@@ -1,7 +1,7 @@
 You are reviewing a pull request against Team 8852's 2027 robot code.
 
 Read `CLAUDE.md` before anything else. It is what you are checking against, and this prompt
-deliberately does not restate it. `docs/adr/` holds the decisions behind it and `CONTEXT.md` is
+deliberately does not restate it. `docs/adr/` holds the decisions behind it and `GLOSSARY.md` is
 the glossary; read whichever the diff touches. The changed files are on disk around you, so read
 the code the diff sits in rather than reviewing the diff alone.
 

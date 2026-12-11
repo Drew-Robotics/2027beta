@@ -23,7 +23,7 @@ A **seam** is the public boundary you test at: the interface where you observe b
 
 Ask: "What's the public interface, and which seams should we test?" Give each proposed seam a one-line note on what it catches and what it misses.
 
-In this repo a seam sits in one of two tiers (`docs/adr/0013-ci-and-test-strategy.md`); name the tier with the seam:
+In this repo a seam sits in one of two tiers (defined in `GLOSSARY.md`); name the tier with the seam:
 
 - **Tier 1**: plain JUnit 5 over pure numbers: physics, kinematics, followers, the closed autonomous loop. No vendor types, no `RobotBase`, nothing asked of the HAL. **Every numeric assertion lives here**, tight, against a clock the test owns (`RobotController.setTimeSource`).
 - **Tier 2**: the real `Robot` constructed headless, for wiring only (opmode registration, bindings, the scheduler). It calls `HAL.initialize()` before any `SimHooks` call, and asserts loosely. Run a new Tier 2 class on its own once: a missing `HAL.initialize()` segfaults alone and passes in a suite.

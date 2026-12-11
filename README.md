@@ -5,7 +5,7 @@ alpha, Java 25, and Commands v3.
 
 Read these before changing code:
 
-- [`CONTEXT.md`](CONTEXT.md) defines the project's special terms.
+- [`GLOSSARY.md`](GLOSSARY.md) defines the project's special terms.
 - [`docs/adr/`](docs/adr/README.md) records architecture decisions.
 - [`docs/commands-v3-house-style.md`](docs/commands-v3-house-style.md)
   teaches this project's command style.
@@ -22,8 +22,8 @@ Read these before changing code:
    simulation, not the real robot.
 6. Install `uv` only when working on `tools/logtool`, which is not built yet.
 
-The project currently uses a local allwpilib checkout. See
-[ADR 0003](docs/adr/0003-project-and-package-structure.md) and
+The project builds against an exact WPILib development build from frcmaven,
+pinned in `build.gradle`. See
 [`docs/research/systemcore-deploy.md`](docs/research/systemcore-deploy.md).
 
 ## Working safely
@@ -74,8 +74,8 @@ ssh systemcore@robot.local journalctl -u robot -f
 
 Do not use `println` in periodic code. It can exceed the loop budget.
 
-If the robot restarts every three seconds, the SystemCore image and allwpilib
-checkout are incompatible. Update the Pi to the current image. See
+If the robot restarts every three seconds, the SystemCore image and the WPILib
+build disagree on the MRC API. Update the Pi to the current image. See
 [issue #51](https://github.com/Drew-Robotics/2027beta/issues/51).
 
 ## Local references

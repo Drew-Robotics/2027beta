@@ -3,6 +3,11 @@
 **Research for:** [Drew-Robotics/2027beta#135](https://github.com/Drew-Robotics/2027beta/issues/135)
 **Date:** 2026-09-20
 
+> **Citations into other docs.** Line numbers and named sections cited here in an
+> ADR or another research doc are to that file as it stood at `97a830d`, before the
+> 2026-12 docs audit rewrote the ADRs and trimmed the research; read them with
+> `git show 97a830d:<path>`.
+
 ## Source and trust level
 
 - **[source]** — read out of source code, a shipped binary, or official vendor
@@ -143,7 +148,7 @@ Two consequences worth writing down:
   error"* — [CTRE, Signal Logging](https://v6.docs.ctr-electronics.com/en/latest/docs/api-reference/api-usage/signal-logging.html)
   **[source]**.
 - **`setPath` stops a running log.** If auto-logging has already started (1–5 s
-  after boot on SystemCore — `docs/research/vendordeps.md:1245-1257`), calling
+  after boot on SystemCore — `docs/research/vendordeps.md` §8.4), calling
   `setPath` later closes that `.hoot` and the *next* start writes to the new
   directory. Calling it before the first Phoenix device is constructed avoids a
   stray file in the default directory.
@@ -243,7 +248,7 @@ CTRE's Signal Logging page is still written for the roboRIO: it says logging is
 its `setPath` example is `SignalLogger.setPath("/media/sda1/ctre-logs/")` — a
 roboRIO mount point that does not exist on SystemCore. **It names no SystemCore
 default path at all.** The alpha javadoc's auto-logging note
-(`docs/research/vendordeps.md:1245-1257`) is the only place CTRE acknowledges
+(`docs/research/vendordeps.md` §8.4) is the only place CTRE acknowledges
 SystemCore, and it covers *when* logging starts, not *where*. **[source]**
 
 **Answer to sub-question 2: `/u/logs` when `/u` is a writable directory,
@@ -489,9 +494,9 @@ Stated as consequences, not decisions — #114 owns the decision.
 5. **REVLib's auto-start is one CAN-device constructor away** and on by default
    (§4.3). If #114 decides it is not worth the bytes,
    `StatusLogger.disableAutoLogging()` must run before *any* REVLib call — the
-   javadoc says first line of robot init (`StatusLogger.java:68-69`) — and ADR
-   0015 records that on its own it is not sufficient for the older shim problem,
-   which no longer applies.
+   javadoc says first line of robot init (`StatusLogger.java:68-69`) — and the
+   since-deleted ADR 0015 recorded that on its own it is not sufficient for the
+   older shim problem, which no longer applies.
 
 ---
 
@@ -571,7 +576,7 @@ Three consequences for a caller:
 No robot run since 2026-09-07 has produced a `.hoot`, though every run since
 constructs a `Pigeon2` (`Drive.java:145`). That is the documented trigger, not a
 fault: auto-logging starts at 1 s **if the robot is enabled**, or at 5 s **if
-the Driver Station is connected** (`docs/research/vendordeps.md`, quoting the
+the Driver Station is connected** (`docs/research/vendordeps.md` §8.4, quoting the
 `enableAutoLogging` javadoc). A bench boot with neither reaches no trigger and
 writes no hoot at all. Consistent with the filenames: the 2026-09-07 runs are
 the only ones whose WPILOGs carry real timestamps — `WPILIB_20260907_*` rather
@@ -633,7 +638,8 @@ error flush — so the file is created, named correctly, and never written to.
 three of them during this investigation. **[executed]**
 
 This is the `HAL_SendError` half of the ABI break ADR 0015 was written for,
-alive on alpha-7 after that ADR was retired and its shim deleted. It is a robot
+alive on alpha-7 after that ADR was retired and its shim deleted (the ADR is
+deleted too; `git show 97a830d:docs/adr/0015-binding-revlibs-native.md`). It is a robot
 defect well outside this ticket; it is recorded here only because it is the
 mechanism behind the empty files. A separate probe calling
 `StatusLogger.start()` outside a robot program crashes the other way, at the
@@ -742,14 +748,14 @@ test*): `libCTRE_PhoenixTools.so` (linuxsystemcore),
 `docs.revrobotics.com/brushless/status-logger` (fetched 2026-09-20 — 404, and
 the aggregate contains nothing on the Status Logger).
 
-**This repo**: `docs/research/vendordeps.md` (§0.1, auto-logging javadoc and
-thread list at `:1230-1262`), `docs/research/systemcore-deploy.md` (§4.6 unit
-file, §4.7 journal, §11 open question 1),
+**This repo**: `docs/research/vendordeps.md` (§8.4, auto-logging javadoc and
+thread list), `docs/research/systemcore-deploy.md` (§4.5 unit
+file, §4.6 console and logs),
 `docs/adr/0004-config-as-code.md` (keeping hoot logging on),
 `docs/adr/0007-can-topology-and-frames.md:280-289`,
 `docs/adr/0009-characterisation-and-tuning.md:499-535`,
 `docs/adr/0014-ai-log-analysis-contract.md`,
-`docs/adr/0015-binding-revlibs-native.md`,
+`docs/adr/0015-binding-revlibs-native.md` (deleted; read it at `97a830d`),
 `vendordeps/REVLib.json`, `vendordeps/Phoenix6-26.70.0-alpha-2.json`,
 `src/test/java/first/robot/mechanisms/SwerveModuleTest.java`, and the working
 copy's `logs/` tree.

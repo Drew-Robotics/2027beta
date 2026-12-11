@@ -10,10 +10,9 @@ The worked example throughout is **our own drive base** — the code in
 use it. There is no toy mechanism here, because a toy mechanism goes
 stale the day the real one changes.
 
-The decisions this document teaches, with the source that verifies each
-one, are in [ADR 0006](adr/0006-commands-v3-house-style.md). If you want
-to know *why*, read that. If you want to know *how*, you are in the right
-file.
+Almost everything here is style, and cheap to change. The one rule that
+is not, that every mechanism takes its `Scheduler` through its
+constructor, is [ADR 0003](adr/0003-project-and-package-structure.md).
 
 ---
 
@@ -513,5 +512,6 @@ Nothing on the drive base qualifies.
 - The command name in the log is wrong → it is the string you passed to
   `.named(...)`, and nothing else generates it.
 
-The full API surface, with everything this document leaves out, is in
-[`docs/research/commands-v3.md`](research/commands-v3.md).
+The full API surface, with everything this document leaves out, is
+upstream: `commandsv3/src/main/java/org/wpilib/command3/` and
+`design-docs/commands-v3.md` in allwpilib.

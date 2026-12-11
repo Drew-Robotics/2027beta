@@ -124,6 +124,7 @@ public class Robot extends OpModeRobot {
             new NetworkTablesTelemetryBackend(NetworkTableInstance.getDefault(), "/Telemetry"),
             new DataLogTelemetryBackend(dataLog, "/Telemetry")));
 
+    // The backends add the /Telemetry root, so a path written with it lands under it twice.
     robotLog = TelemetryRegistry.getTable("/Robot");
     canLog = robotLog.getTable("Can").getTable("Bus0");
     alertLog = robotLog.getTable("Alerts");
@@ -261,6 +262,7 @@ public class Robot extends OpModeRobot {
 
   @Override
   public void robotPeriodic() {
+    // The watchdog times only the work inside the loop, so a late wake raises no overrun alert.
     long wake = getLoopStartTime();
     robotLog.log("LoopDelta", Nanoseconds.of(wake - lastWakeNanos));
     lastWakeNanos = wake;

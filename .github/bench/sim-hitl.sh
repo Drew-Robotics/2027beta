@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR 0013's Job 2. Runs a linuxarm64 simulation build on the bench Pi — real aarch64, real
+# The bench workflow's sim job (ADR 0013). Runs a linuxarm64 simulation build on the bench Pi — real aarch64, real
 # PREEMPT_RT kernel, real JDK 25, real Notifier scheduling, nothing plugged in — and watches the
 # loop for a regression against a stored baseline. The Markdown on stdout is what the bench
 # workflow puts in its step summary.

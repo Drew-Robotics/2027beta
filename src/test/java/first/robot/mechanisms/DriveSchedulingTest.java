@@ -57,6 +57,7 @@ class DriveSchedulingTest {
 
   private Time now;
 
+  // Once per class: a SPARK claims its CAN id for the life of the JVM, so a second Drive throws.
   @BeforeAll
   static void buildDrive() {
     // The SPARKs and the Pigeon2 below register simulated devices, which the HAL has to exist for.

@@ -112,6 +112,7 @@ final class SwerveModule {
     var onboard = DriveConstants.onboardGains(gains).drive();
     var config = new SparkFlexConfig();
     config
+        // Idle mode survives kResetSafeParameters, so it is set explicitly rather than inherited.
         .idleMode(IdleMode.kBrake)
         .inverted(inverted)
         .smartCurrentLimit((int) DriveConstants.DRIVE_CURRENT_LIMIT.in(Amps));
@@ -134,6 +135,7 @@ final class SwerveModule {
     var onboard = DriveConstants.onboardGains(gains).steer();
     var config = new SparkFlexConfig();
     config
+        // Idle mode survives kResetSafeParameters, so it is set explicitly rather than inherited.
         .idleMode(IdleMode.kBrake)
         .smartCurrentLimit((int) DriveConstants.STEER_CURRENT_LIMIT.in(Amps));
     config

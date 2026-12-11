@@ -3,6 +3,11 @@
 **Research for:** [Drew-Robotics/2027beta#153](https://github.com/Drew-Robotics/2027beta/issues/153)
 **Date:** 2026-09-19
 
+> **Citations into other docs.** Line numbers and named sections cited here in an
+> ADR or another research doc are to that file as it stood at `97a830d`, before the
+> 2026-12 docs audit rewrote the ADRs and trimmed the research; read them with
+> `git show 97a830d:<path>`.
+
 Three real match WPILOGs from another team's 2026 robot, read against that
 robot's own declared constants. The deliverable is the **residual between what
 its code predicted and what its log did** — dimensionless where the constants
@@ -16,7 +21,7 @@ are not. Nothing absolute in here is ours.
 
 ## Source and trust level
 
-This repo's claim tags, as ADR 0014 defines them:
+The claim tags used here:
 
 - **[measured]** — I measured it from the log. The method is recorded beside it.
 - **[source]** — read from a named file, cited by path and line.

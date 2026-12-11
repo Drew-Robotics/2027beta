@@ -4,6 +4,14 @@
 **Date:** 2026-08-24
 **Status:** Research complete — recommendation below.
 
+**What was built differs from §10 (re-checked 2026-12 at allwpilib afecc1194).** The repo took the
+"build our own" half (ADR 0010) but not the rest: `SparkSim` is never loaded, because it could not
+load or close our steer loop at REVLib alpha-6, so a model of the SPARK's onboard loop
+(`first.robot.sim`) writes REV's sensor sims instead; and the plant is free-space and kinematic,
+with no friction circle, slip, drag or MOI (`SwerveDriveSim`). WPILib still ships no swerve sim at
+afecc1194. `RoboRioSim` is now `SystemcoreSim`. The SystemCore Pi has 8056 MB of RAM, not the 4 GB
+assumed in §8 (`dyn4j-step-cost-pi.md` §5.1).
+
 ---
 
 ## Bottom line
@@ -128,7 +136,7 @@ public FlywheelSim(LinearSystem<N1, N1, N1> plant, DCMotor gearbox, double... me
 public static double calculateLoadedBatteryVoltage(double nominalVoltage, double resistance, double... currents);
 public static double calculateDefaultBatteryLoadedVoltage(double... currents);
 
-// RoboRioSim.java — still named RoboRioSim in 2027 (not renamed for SystemCore)
+// RoboRioSim.java — at alpha-6; renamed SystemcoreSim by afecc1194
 public static void setVInVoltage(double vInVoltage);
 public static double getVInVoltage();
 ```
@@ -606,7 +614,8 @@ and maple-sim-like damping; they exclude maple-sim's own Java on top, which is s
 configuration uses about half a percent of the period.
 
 **On SystemCore:** SystemCore is a **Raspberry Pi Compute Module 5** — Broadcom BCM2712, quad-core
-Cortex-A76 at 2.4 GHz, 4 GB RAM, VideoCore VII, running real-time Linux. That is roughly a Pi 5 and
+Cortex-A76 at 2.4 GHz, VideoCore VII, running real-time Linux (the bench Pi measured 8056 MB of RAM,
+not the 4 GB first assumed: `dyn4j-step-cost-pi.md` §5.1). That is roughly a Pi 5 and
 vastly more capable than a roboRIO (dual Cortex-A9 @ 667 MHz). Extrapolating a conservative 5–10×
 per-core slowdown versus the 5800X3D:
 
@@ -656,12 +665,13 @@ simulation, the sim never touches SystemCore, and the question is moot.
 
 Concretely:
 - Keep the locked baseline: `SparkSim` / `Pigeon2SimState` at the hardware boundary, real code
-  unchanged.
+  unchanged. *(Not built: see the note at the top.)*
 - Use WPILib for module physics: `DCMotor` for torque/current, `DCMotorSim` +
   `Models.singleJointedArmFromPhysicalConstants` for the steer mechanism, `BatterySim` +
   `RoboRioSim.setVInVoltage` for sag.
 - Add ~300 lines of chassis dynamics (Section 6.1) that turns per-module forces into a field pose,
-  with a friction circle producing genuine skid and odometry drift.
+  with a friction circle producing genuine skid and odometry drift. *(Not built: the plant has no
+  traction limit.)*
 - Ship it with unit tests that assert analytic behaviour (terminal velocity, pure rotation, skid
   under over-command), and publish the true pose alongside the odometry pose so drift is visible in
   AdvantageScope.
@@ -767,7 +777,7 @@ I would only take that trade if collision/defense simulation becomes a stated re
 - <https://github.com/dyn4j/dyn4j> — 6.0.0 released 2026-07-18; maple-sim pins 5.0.2
 
 **Secondary:**
-- SystemCore hardware (Raspberry Pi CM5 / BCM2712 / Cortex-A76 2.4 GHz / 4 GB):
+- SystemCore hardware (Raspberry Pi CM5 / BCM2712 / Cortex-A76 2.4 GHz; 4 GB as read then, 8056 MB measured since):
   <https://docs.wpilib.org/en/latest/docs/software/systemcore-info/systemcore-introduction.html>,
   [SystemCore specification PDF](https://downloads.limelightvision.io/documents/systemcore_specifications_june15_2025_alpha.pdf)
 - [Choreo SystemCore offseason use — Chief Delphi](https://www.chiefdelphi.com/t/official-choreo-systemcore-offseason-use/522484)
