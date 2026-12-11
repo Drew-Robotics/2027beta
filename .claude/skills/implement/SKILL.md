@@ -10,7 +10,7 @@ If the user passes a ticket reference, fetch it (and its spec, if any) from the 
 
 Call the Skill tool with "tdd" where possible, at pre-agreed seams.
 
-Run typechecking regularly, single test files regularly, and the full test suite once at the end.
+Compile regularly (`./gradlew compileJava compileTestJava`), run single test classes regularly (`./gradlew test --tests <Class>`), and run `./gradlew build` once at the end: it is what CI runs (with `--continue`), so spotless, checkstyle, PMD, SpotBugs and the full test suite all have to pass. `./gradlew spotlessApply` fixes formatting.
 
 Once done, commit your work to the current branch.
 
