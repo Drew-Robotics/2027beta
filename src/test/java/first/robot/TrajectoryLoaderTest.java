@@ -53,7 +53,7 @@ class TrajectoryLoaderTest {
     var trajectory = loaderOver(deploy, "Path", file(3, "Swerve", SAMPLES)).get("Path");
 
     assertEquals(2, trajectory.getSamples().size());
-    assertEquals(2.0, trajectory.duration, EPSILON);
+    assertEquals(2.0, trajectory.duration(), EPSILON);
 
     var sample = trajectory.start();
     assertEquals(0.0, sample.time, EPSILON);
@@ -173,7 +173,7 @@ class TrajectoryLoaderTest {
 
     for (var name : new String[] {"StraightAhead", "SweepLeft"}) {
       var trajectory = loader.get(name);
-      assertTrue(trajectory.duration > 0, name);
+      assertTrue(trajectory.duration() > 0, name);
       assertEquals(0.0, trajectory.start().time, EPSILON, name);
     }
   }

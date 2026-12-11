@@ -103,7 +103,7 @@ public final class TrajectoryLoader {
         new HolonomicTrajectory(samples.stream().map(TrajectoryLoader::convert).toList());
     // duration is the last sample's timestamp, so one sample, or several sharing a timestamp,
     // gives a trajectory a follower reports done on before the robot has moved.
-    if (trajectory.duration <= 0) {
+    if (trajectory.duration() <= 0) {
       throw new IllegalStateException(file + " lasts no time; generate it in Choreo");
     }
     return trajectory;

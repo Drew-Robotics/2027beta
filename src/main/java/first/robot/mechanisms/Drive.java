@@ -56,7 +56,7 @@ import org.wpilib.math.kinematics.SwerveDriveKinematics;
 import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
 import org.wpilib.math.trajectory.HolonomicTrajectory;
-import org.wpilib.simulation.RoboRioSim;
+import org.wpilib.simulation.SystemcoreSim;
 import org.wpilib.sysid.SysIdRoutineLog;
 import org.wpilib.system.Timer;
 import org.wpilib.telemetry.TelemetryTable;
@@ -741,7 +741,7 @@ public class Drive implements Mechanism {
     }
   }
 
-  public void simulationInit() {
+  public void simulationStart() {
     simYaw = Radians.zero();
     lastTrueRotation = physics.truePose().getRotation();
     // setYaw's offset is integrated on top of whatever setRawYaw writes, by design, so zeroing
@@ -825,7 +825,7 @@ public class Drive implements Mechanism {
       steerOutputSims[i].set(state[i].steerAppliedVolts(), appliedRail);
     }
 
-    RoboRioSim.setVInVoltage(busVolts);
+    SystemcoreSim.setVInVoltage(busVolts);
 
     // The Pigeon integrates what setRawYaw is handed, so it has to be a continuous angle. A
     // Rotation2d is wrapped, and handing it one steps a whole turn at the boundary, which the

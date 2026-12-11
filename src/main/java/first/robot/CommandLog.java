@@ -153,6 +153,8 @@ public final class CommandLog implements AutoCloseable {
           event("Interrupted", e.command(), e.timestampNanos(), e.interrupter().name());
       case SchedulerEvent.CompletedWithError e ->
           event("CompletedWithError", e.command(), e.timestampNanos(), String.valueOf(e.error()));
+      case SchedulerEvent.ForkFailure e ->
+          event("ForkFailure", e.command(), e.timestampNanos(), String.valueOf(e.failures()));
       // A running command mounts and yields once per loop, which at 5 ms buries the transitions
       // this timeline is for. That steady state is what /Commands/Scheduler already carries.
       case SchedulerEvent.Mounted _, SchedulerEvent.Yielded _ -> null;

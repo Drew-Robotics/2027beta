@@ -131,7 +131,7 @@ class PathFollowingTest {
 
     double worstCrossTrack = 0;
     double worstHeadingError = 0;
-    double deadline = trajectory.duration + margin.in(Seconds);
+    double deadline = trajectory.duration() + margin.in(Seconds);
     while (!follower.isFinished() && now < deadline) {
       step(follower);
       now += LOOP;
