@@ -25,6 +25,7 @@ import org.wpilib.command3.Coroutine;
 import org.wpilib.command3.Mechanism;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.hardware.hal.HAL;
+import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.system.RobotController;
 import org.wpilib.telemetry.MockTelemetryBackend;
 import org.wpilib.telemetry.TelemetryRegistry;
@@ -60,6 +61,10 @@ class CommandLogTest {
   @BeforeAll
   static void loadHal() {
     HAL.initialize();
+    // The scheduler refuses a command needing a mechanism while the robot is disabled, and the
+    // simulated Driver Station starts disabled.
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.notifyNewData();
   }
 
   @AfterAll

@@ -308,15 +308,17 @@ every time the robot is disabled**, which rebuilds it on the next loop.
 ```java
 @Autonomous(group = "Competition")
 public class SweepAuto implements OpMode {
-  private final Trigger enabled = new Trigger(RobotState::isEnabled);
+  private final Bindings bindings;
 
   public SweepAuto(Robot robot) {
-    enabled.onTrue(sweepAndScore(robot));
+    bindings =
+        Bindings.start(
+            "SweepAuto", () -> new Trigger(RobotState::isEnabled).onTrue(sweepAndScore(robot)));
   }
 
   @Override
   public void close() {
-    enabled.unbind();
+    bindings.close();
   }
 
   private Command sweepAndScore(Robot robot) { /* ... */ }
@@ -380,20 +382,26 @@ other one loop at a time, the whole script burns in a tenth of a second,
 and both report an odometry residual of nearly zero — which reads as
 *perfect*. Nothing throws. This is the worst shape a bug can have.
 
-So **an opmode that binds a trigger overrides `close()` and unbinds it**:
+So **an opmode makes its bindings through `Bindings` and closes it in
+`close()`**, as in §10. WPILib main removed `Trigger.unbind()` and left
+cleanup to binding scopes, and the opmode scope is the selection, which
+a disable does not end. A binding made *inside a running command* is
+scoped to that command instead, so `Bindings.start` makes them inside a
+no-requirements command that parks, and `close()` cancels it. The
+scheduler then drops those bindings and cancels whatever they started,
+which is what `unbind()` used to do.
 
-```java
-@Override
-public void close() {
-  enabled.unbind();
-}
-```
+Two consequences of binding inside a command:
 
-`unbind()` cancels every command bound to that trigger and clears the
-bindings, which is right for a trigger the opmode built and wrong for
-one it borrowed — so this only works on a trigger the opmode constructed
-itself. Binding a shared `Robot`-field trigger inside an opmode has no
-clean teardown today; if you need one, say so before you write it.
+- Make the triggers inside the `Bindings.start` callback too, not as
+  fields. A trigger made in the constructor is kept alive by the
+  selection's scope for as long as the selection stands.
+- A command a scoped binding starts is a *child* of the scoping command.
+  When the robot disables, the scheduler cancels the root of anything
+  needing a mechanism, which is the `Bindings` command, so a disable in
+  the middle of a routine takes the bindings down a loop before
+  `close()` would have. `RebindAcrossDisableTest` lets the routine
+  finish first, so it is `close()` it is checking.
 
 The one-argument `new Trigger(...)` is right here and wrong in a
 mechanism (§6). An opmode is only ever constructed by the robot, against
@@ -430,14 +438,11 @@ once at the real crossing, and once on the rebuild after the disable —
 and a consumer reads the last one (#134).
 
 So: **bind a level predicate through `risingEdge()` when you mean the
-transition and not the state.** Keep the edge trigger in a field, because
-it is the one holding the binding and therefore the one `close()` has to
-unbind:
+transition and not the state.**
 
 ```java
-pastZoneLine = new Trigger(() -> /* ... */);
-crossedZoneLine = pastZoneLine.risingEdge();
-crossedZoneLine.onTrue(markZoneEntry(robot));
+var pastZoneLine = new Trigger(() -> /* ... */);
+pastZoneLine.risingEdge().onTrue(markZoneEntry(robot));
 ```
 
 `onTrue` on the level is still right for a button, where the trigger is

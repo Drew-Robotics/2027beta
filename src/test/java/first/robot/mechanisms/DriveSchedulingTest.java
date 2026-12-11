@@ -29,6 +29,7 @@ import org.wpilib.hardware.hal.HAL;
 import org.wpilib.internal.UnitTelemetry;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
+import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.system.RobotController;
 import org.wpilib.telemetry.MockTelemetryBackend;
 import org.wpilib.telemetry.TelemetryRegistry;
@@ -60,6 +61,10 @@ class DriveSchedulingTest {
   static void buildDrive() {
     // The SPARKs and the Pigeon2 below register simulated devices, which the HAL has to exist for.
     HAL.initialize();
+    // The scheduler refuses a command needing a mechanism while the robot is disabled, and the
+    // simulated Driver Station starts disabled.
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.notifyNewData();
 
     scheduler = Scheduler.createIndependentScheduler();
     scheduler.addEventListener(EVENTS::add);

@@ -55,6 +55,7 @@ import org.wpilib.hardware.hal.HAL;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
+import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.SimHooks;
 import org.wpilib.sysid.SysIdRoutineLog;
 import org.wpilib.system.DataLogManager;
@@ -134,6 +135,10 @@ class CharacterisationTest {
     HAL.initialize();
     SimHooks.pauseTiming();
     SimHooks.restartTiming();
+    // The scheduler refuses a command needing a mechanism while the robot is disabled, and the
+    // simulated Driver Station starts disabled.
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.notifyNewData();
 
     var scheduler = Scheduler.createIndependentScheduler();
     var wheels = new Wheels(scheduler);

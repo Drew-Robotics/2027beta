@@ -10,8 +10,8 @@ import org.wpilib.command3.Scheduler;
 // A binding made in an opmode's constructor is scoped to the Driver Station selection, and a
 // disable closes and rebuilds the opmode without changing it, so a binding left there runs a second
 // copy of the routine on the next enable. A binding made inside a command is scoped to that command
-// instead, so the opmode binds inside one and cancels it on close. No requirements, so the
-// scheduler does not cancel it on the disable that builds the opmode.
+// instead, so the opmode binds inside one and cancels it on close. What those bindings start runs
+// as its child. No requirements, so a disable cancels it only when a child needs a mechanism.
 final class Bindings implements AutoCloseable {
   private final Command scope;
 
