@@ -85,7 +85,7 @@ public final class HolonomicPathFollower implements PathFollower {
   public boolean isFinished() {
     var current = pose.get();
     var end = trajectory.end().pose;
-    return elapsed() >= trajectory.duration
+    return elapsed() >= trajectory.duration()
         && end.getTranslation().getDistance(current.getTranslation())
             <= config.positionTolerance().in(Meters)
         && Math.abs(end.getRotation().minus(current.getRotation()).getRadians())
@@ -95,7 +95,7 @@ public final class HolonomicPathFollower implements PathFollower {
   // The clock inside waitUntil starts when waitUntil does, so this is a margin over the path's own
   // duration rather than an absolute deadline.
   public Time timeout() {
-    return Seconds.of(trajectory.duration).plus(config.timeoutMargin());
+    return Seconds.of(trajectory.duration()).plus(config.timeoutMargin());
   }
 
   public Pose2d[] plannedPath() {

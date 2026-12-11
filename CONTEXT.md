@@ -132,8 +132,12 @@ The index of the ADRs themselves is
 - **Binding** — a trigger wired to a command, e.g.
   `driver.faceUp().onTrue(intake.intake())`.
 - **Binding scope** — the lifetime a binding is torn down with.
-  Bindings made in an opmode constructor are opmode-scoped and unbind
-  when that opmode ends, which is the mechanical reason we run
+  Bindings made in an opmode constructor are scoped to the Driver
+  Station selection and are dropped when it changes, which a disable
+  does not do; bindings made inside a command are dropped when that
+  command ends. Gamepad opmodes use the second, through `Bindings`, until
+  allwpilib #9793 fixes #9558; autos schedule in `start()` instead. Scoping is
+  the mechanical reason we run
   `OpModeRobot` ([ADR 0001](docs/adr/0001-opmoderobot-and-commands-v3.md)).
 - **Scheduler** — the object that runs commands. Every mechanism takes
   one as a constructor parameter rather than reaching for the

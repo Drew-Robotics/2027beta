@@ -340,8 +340,8 @@ public class Robot extends OpModeRobot {
   }
 
   @Override
-  public void simulationInit() {
-    drive.simulationInit();
+  public void simulationStart() {
+    drive.simulationStart();
   }
 
   @Override

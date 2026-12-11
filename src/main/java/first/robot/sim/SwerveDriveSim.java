@@ -115,11 +115,11 @@ public final class SwerveDriveSim {
     return Volts.of(appliedRailVolts);
   }
 
-  // A single-jointed arm with no gravity term is the plain DC motor plant, and DCMotorSim's own
-  // javadoc names this factory for it.
+  // The angular-position model has no gravity term, so it is the plain DC motor plant, and
+  // DCMotorSim's own javadoc names this factory for it.
   private static DCMotorSim axis(SwerveSimConfig.Axis axis) {
     return new DCMotorSim(
-        Models.singleJointedArmFromPhysicalConstants(
+        Models.angularPositionFromPhysicalConstants(
             axis.motor(), axis.inertia().in(KilogramSquareMeters), axis.reduction()),
         axis.motor());
   }

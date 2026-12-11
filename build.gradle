@@ -4,7 +4,7 @@ import org.wpilib.deployutils.deploy.target.discovery.TargetDiscoveryTask
 plugins {
     id "java"
     id "application"
-    id "org.wpilib.GradleRIO" version "2027.0.0-alpha-7"
+    id "org.wpilib.GradleRIO" version "2027.0.0-alpha-8"
     // Departs from the template: the analyzers wired at the end of this file.
     id "com.diffplug.spotless" version "8.4.0"
     id "com.github.spotbugs" version "6.4.12"
@@ -16,6 +16,12 @@ java {
 }
 
 def ROBOT_MAIN_CLASS = "first.Main"
+
+// Departs from the template: builds against a WPILib CI build from frcmaven's development repo
+// rather than the release GradleRIO pins. mrclib is the one main carries in libs.versions.toml.
+wpi.maven.useDevelopment = true
+wpi.versions.wpilibVersion = '2027.0.0-alpha-8-210-gafecc1194'
+wpi.versions.mrcLibVersion = '2027.1-1.0-3-g99c91f3'
 
 // Define my targets (SystemCore) and artifacts (deployable files)
 // This is added by GradleRIO's backing project DeployUtils.

@@ -4,25 +4,33 @@
 
 package first.robot.opmode;
 
-import java.util.ArrayList;
-import java.util.List;
 import org.wpilib.command3.Command;
-import org.wpilib.command3.Trigger;
+import org.wpilib.command3.Scheduler;
 
-// Every accessor on a gamepad builds a fresh Trigger, so a binding made through one is a binding
-// this opmode owns and may take back. A disable rebuilds an opmode without clearing the
-// selection's scope, and a binding left behind runs a second copy of the routine on top of the
-// next one.
-final class Bindings {
-  private final List<Trigger> bound = new ArrayList<>();
+// Workaround for allwpilib #9558: a disable rebuilds the opmode without ending its binding scope,
+// so bindings are made inside a command that close() cancels. Delete once #9793 or an equivalent
+// lands and Robot can extend CommandOpModeRobot.
+final class Bindings implements AutoCloseable {
+  private final Command scope;
 
-  Bindings whileHeld(Trigger button, Command command) {
-    button.whileTrue(command);
-    bound.add(button);
-    return this;
+  private Bindings(Command scope) {
+    this.scope = scope;
   }
 
-  void unbind() {
-    bound.forEach(Trigger::unbind);
+  static Bindings start(String opmode, Runnable bind) {
+    var scope =
+        Command.noRequirements(
+                coroutine -> {
+                  bind.run();
+                  coroutine.park();
+                })
+            .named(opmode + ".Bindings");
+    Scheduler.getDefault().schedule(scope);
+    return new Bindings(scope);
+  }
+
+  @Override
+  public void close() {
+    Scheduler.getDefault().cancel(scope);
   }
 }

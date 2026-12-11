@@ -301,29 +301,42 @@ selects it, and closes when they select something else — **and also
 every time the robot is disabled**, which rebuilds it on the next loop.
 §11 is about what that costs. Its constructor contains only:
 
-- trigger bindings,
+- gamepad bindings, through `Bindings` (§11),
 - default-command overrides for this mode,
-- the enabled-trigger, for an autonomous.
+- the routine, for an autonomous or a scripted check — built, not
+  scheduled.
+
+An autonomous schedules its routine in `start()`, which runs once per
+enable, and cancels it in `end()`:
 
 ```java
 @Autonomous(group = "Competition")
 public class SweepAuto implements OpMode {
-  private final Trigger enabled = new Trigger(RobotState::isEnabled);
+  private final Command routine;
 
   public SweepAuto(Robot robot) {
-    enabled.onTrue(sweepAndScore(robot));
+    routine = sweepAndScore(robot);
   }
 
   @Override
-  public void close() {
-    enabled.unbind();
+  public void start() {
+    Scheduler.getDefault().schedule(routine);
+  }
+
+  @Override
+  public void end() {
+    Scheduler.getDefault().cancel(routine);
   }
 
   private Command sweepAndScore(Robot robot) { /* ... */ }
 }
 ```
 
-That `close()` is not optional, and §11 says why.
+`end()` is not optional. A disable cancels only commands that need a
+mechanism, along with their ancestors, so a `noRequirements` routine
+caught between two of its steps would run on into the disabled robot.
+A trigger the routine needs, such as a zone-line edge, is bound inside
+the routine's body: it is then scoped to the routine and goes with it.
 
 **Never construct hardware in an opmode.** Hardware lives on `Robot` and
 is built once.
@@ -380,20 +393,25 @@ other one loop at a time, the whole script burns in a tenth of a second,
 and both report an odometry residual of nearly zero — which reads as
 *perfect*. Nothing throws. This is the worst shape a bug can have.
 
-So **an opmode that binds a trigger overrides `close()` and unbinds it**:
+So **a gamepad opmode makes its bindings through `Bindings` and closes
+it in `close()`**. This is a stopgap for allwpilib #9558: WPILib main
+removed `Trigger.unbind()` and left cleanup to binding scopes, but the
+opmode scope is the selection, which a disable does not end. A binding
+made *inside a running command* is scoped to that command instead, so
+`Bindings.start` makes them inside a no-requirements command that parks,
+and `close()` cancels it. The scheduler then drops those bindings and
+cancels whatever they started. Delete `Bindings` once #9793 or an
+equivalent lands and `Robot` can extend `CommandOpModeRobot`.
 
-```java
-@Override
-public void close() {
-  enabled.unbind();
-}
-```
+Make the triggers inside the `Bindings.start` callback, not as fields: a
+trigger made in the constructor is kept alive by the selection's scope
+for as long as the selection stands. A command a scoped binding starts
+is a *child* of the scoping command, so a disable that cancels it for
+needing a mechanism takes the `Bindings` command down with it.
 
-`unbind()` cancels every command bound to that trigger and clears the
-bindings, which is right for a trigger the opmode built and wrong for
-one it borrowed — so this only works on a trigger the opmode constructed
-itself. Binding a shared `Robot`-field trigger inside an opmode has no
-clean teardown today; if you need one, say so before you write it.
+Autonomous routines do not need any of this; they use `start()` and
+`end()` (§10). `RebindAcrossDisableTest` enables `DrivePathCheck` twice
+across a disable and counts one start per enable.
 
 The one-argument `new Trigger(...)` is right here and wrong in a
 mechanism (§6). An opmode is only ever constructed by the robot, against
@@ -430,14 +448,11 @@ once at the real crossing, and once on the rebuild after the disable —
 and a consumer reads the last one (#134).
 
 So: **bind a level predicate through `risingEdge()` when you mean the
-transition and not the state.** Keep the edge trigger in a field, because
-it is the one holding the binding and therefore the one `close()` has to
-unbind:
+transition and not the state.**
 
 ```java
-pastZoneLine = new Trigger(() -> /* ... */);
-crossedZoneLine = pastZoneLine.risingEdge();
-crossedZoneLine.onTrue(markZoneEntry(robot));
+var pastZoneLine = new Trigger(() -> /* ... */);
+pastZoneLine.risingEdge().onTrue(markZoneEntry(robot));
 ```
 
 `onTrue` on the level is still right for a button, where the trigger is
