@@ -12,6 +12,8 @@ metadata:
 Use this template for writing the PR body:
 
 ```markdown
+Closes #<n>
+
 ## Summary
 
 <diagram, diff-sketch, or tree>
@@ -20,6 +22,7 @@ Use this template for writing the PR body:
 
 - **Before:** <screenshot/output/failing test run>
   **After:** <screenshot/output/passing test run>
+- **Not verified on the robot:** <what was not run on real hardware, or "Nothing — verified on the robot: <what was run>">
 
 ## Merge Danger
 
@@ -35,6 +38,8 @@ Use this template for writing the PR body:
 ## Sections
 
 Skip all preambles and keep prose brief. Use the user's domain language from `GLOSSARY.md`.
+
+When the PR has an issue, the body's first line is `Closes #<n>` (or `Resolves #<n>`), one per issue it finishes; with no issue, drop the line.
 
 ### Summary
 
@@ -162,6 +167,8 @@ Concrete evidence that the change works. Show a before and after.
 Screenshots are S-tier - when the environment is set up for it and the change is visual.
 
 Execution-based evidence is A-tier. Test results, console output. Show the exact test that now fails and passes, using pseudocode.
+
+The **Not verified on the robot** line is required. Tests and simulation are not the robot: name what was only run in tests, in simulation or on the bench Pi, so whoever enables the robot knows what to watch. Write "Nothing — verified on the robot: …" only when a person ran it on the robot and told you what they ran.
 
 ### Merge Danger
 
