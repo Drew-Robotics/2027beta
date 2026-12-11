@@ -1,67 +1,57 @@
 # Logic Prototype
 
-A single, self-contained HTML file (a **shareable demo**) that lets anyone drive a state model by clicking buttons. Use this when the question is about **business logic, state transitions, or data shape**: the kind of thing that looks reasonable on paper but only feels wrong once you push it through real cases.
-
-Because it's one file with nothing to install, you can hand it to a non-developer (a designer, a PM, a domain expert) and let them feel the model for themselves. So it speaks their language, not the code's.
+A small, throwaway program that pushes a piece of logic through real cases and prints what happens. Use this when the question is about **state transitions, behaviour over time, or a number**: the kind of thing that looks reasonable on paper but only feels wrong once you push it through real cases.
 
 ## When this is the right shape
 
 - "I'm not sure if this state machine handles the edge case where X then Y."
-- "Does this data model actually let me represent the case where..."
-- "I want to feel out what the API should look like before writing it."
-- Anything where someone wants to **press buttons and watch state change**.
-
-If the question is "what should this look like," this is the wrong branch. Use [UI.md](UI.md).
+- "Does this command sequence actually let the robot do Y after X is interrupted?"
+- "What does the loop time / current draw / heading error look like in that log?"
+- "I want to feel out what the interface should look like before writing it."
 
 ## Process
 
 ### 1. State the question
 
-Before writing code, write down what state model and what question you're prototyping. One paragraph, at the top of the demo (in a visible intro, not just a comment). A logic prototype that answers the wrong question is pure waste, so make the question explicit so it can be checked later, whether the user is watching now or returning to it AFK.
+Before writing code, write down what you're prototyping and the question it answers. One paragraph, at the top of the prototype (the script's docstring, the test class's comment) and printed as the first line of its output. A prototype that answers the wrong question is pure waste, so make the question explicit so it can be checked later, whether the user is watching now or returning to it AFK.
 
-### 2. Isolate the logic in a portable module
+### 2. Pick the fastest runner
 
-Put the actual logic (the bit that's answering the question) in a single `<script>` block written as a small, pure module that could be lifted out and dropped into the real codebase later. The page around it is throwaway; this module isn't.
+Use whichever answers the question soonest, not whichever is closest to production:
+
+- **A Python script** for questions about data: a log's signals, a curve fit, a quick model of a number. Read WPILOGs from `logs/` (or copied off the robot); `.github/bench/wpilog-stats.py` is a working parser to copy from. The file stores timestamps in microseconds.
+- **A throwaway JUnit test** for robot logic: a state machine, a command sequence, a follower, a kinematics question. It runs the real classes with one command (`./gradlew test --tests <Class>`) and prints state; it asserts nothing. Keep it to pure numbers where you can (Tier 1); if it needs the real `Robot`, call `HAL.initialize()` first (Tier 2, `docs/adr/0013-ci-and-test-strategy.md`).
+- **A simulation run** when the question is how the robot behaves over time, or how it feels to drive: `./gradlew run` for the GUI and Driver Station, or a throwaway opmode the user can select there.
+
+### 3. Isolate the logic in a portable module
+
+Put the actual logic (the bit that's answering the question) in one small, pure unit that could be lifted out and dropped into the real codebase later: a Java class with no hardware, scheduler or HAL in it, or one Python function. The runner around it is throwaway; this module isn't.
 
 The right shape depends on the question:
 
-- **A pure reducer**: `(state, action) => state`. Good when actions are discrete events and state is a single value.
-- **A state machine**: explicit states and transitions. Good when "which actions are even legal right now" is part of the question.
-- **A small set of pure functions** over a plain data type. Good when there's no implicit current state, just transformations.
-- **A class or module with a clear method surface** when the logic genuinely owns ongoing internal state.
+- **A pure step function**: `(state, input) -> state`. Good when inputs are discrete events and state is a single value.
+- **A state machine**: explicit states and transitions. Good when "which inputs are even legal right now" is part of the question.
+- **A small set of pure functions** over a plain data type (a record). Good when there's no implicit current state, just transformations.
+- **A class with a clear method surface** when the logic genuinely owns ongoing internal state.
 
-Pick whichever shape best fits the question being asked, *not* whichever is easiest to wire to a page. Keep it pure: no DOM, no `document`, no button handlers reaching inside it. The page calls into it; nothing flows the other direction. This is what makes the prototype useful past its own lifetime: once the question's answered, the validated reducer / machine / function set lifts into the real module on its own.
+Pick whichever shape best fits the question being asked, *not* whichever is easiest to wire to the runner. Keep it pure: the runner calls into it; nothing flows the other direction. This is what makes the prototype useful past its own lifetime: once the question's answered, the validated step function / machine / function set lifts into the real module on its own.
 
-### 3. Build the shareable HTML file
+### 4. Drive it through scenarios
 
-One file, plain HTML/CSS/JS: no framework, no bundler, no server, everything inline so it opens by double-click and survives being emailed around. Anyone should be able to run it by opening it.
+Write the runner as a set of **scenarios**, each starting from a known initial state so it runs the same way every time: the happy path, a tricky edge case, an attempt at something that should be illegal. Print each step in **domain language** (`GLOSSARY.md`'s terms, robot units), with the full relevant state after it and what just changed.
 
-Write it for a non-developer. Every label is in **domain language**, not code: buttons and state read like the business, not the reducer. Explain in plain words what's happening.
+### 5. Hand it over
 
-Lay it out with a clean hierarchy, top to bottom:
+Show the user the output, or run it with them. The interesting moments are when they say "wait, that shouldn't be possible" or "huh, I assumed X would be different"; those are the bugs in the _idea_, which is the whole point. If they want a new scenario, add it. Prototypes evolve.
 
-1. **Title and one-line explanation** of what this demo lets you explore (the question from step 1).
-2. **Current state**: the full relevant state, rendered as a readable panel (labelled fields, not a raw JSON dump), re-rendered after every click so the change is visible. Where it helps a non-developer follow, call out what just changed.
-3. **Free-play buttons**: one button per action, always available, so anyone can poke at the model in any order. Each click dispatches its action and re-renders the state.
-4. **Guided walkthroughs**: a set of **scenarios**, one per tab. Each tab holds a short plain-language description of the scenario (the situation it sets up and what to watch for) and underneath it, the ordered **buttons to press** for that scenario. Each step is a real button: clicking it performs that action and moves to the next step. Starting a walkthrough resets to a known initial state so the scenario runs the same way every time.
+### 6. Capture the answer and the prototype
 
-Choose scenarios that demonstrate the awkward cases, the ones hard to reason about on paper: the happy path, a tricky edge case, an attempt at something that should be illegal.
-
-Keep it beautiful but restrained: clean typography, generous spacing, one accent colour. No animations, no gimmicks: nothing that competes with the state and the buttons.
-
-### 4. Hand it over
-
-Send them the file, or open it for them. They'll click through the walkthroughs and free-play whenever they get to it; the interesting moments are when they say "wait, that shouldn't be possible" or "huh, I assumed X would be different"; those are the bugs in the _idea_, which is the whole point. If they want new actions or a new scenario, add them. Prototypes evolve.
-
-### 5. Capture the answer and the prototype
-
-Once the prototype has answered its question, capture the answer, then capture the prototype the way the [SKILL](SKILL.md) describes. The logic-specific mapping: the validated reducer / machine / function set lifts into the real module (the decision, absorbed); the HTML shell rides along to the throwaway branch that keeps the prototype as a primary source, and being one self-contained file, it stays trivially re-runnable there.
+Once the prototype has answered its question, capture the answer, then capture the prototype the way the [SKILL](SKILL.md) describes. The logic-specific mapping: the validated step function / machine / function set lifts into the real module (the decision, absorbed); the runner rides along to the throwaway branch that keeps the prototype as a primary source, and being one command, it stays trivially re-runnable there.
 
 ## Anti-patterns
 
-- **Don't add tests.** A prototype that needs tests is no longer a prototype.
-- **Don't wire it to the real database.** Use in-memory state unless the question is specifically about persistence.
+- **Don't assert.** A throwaway JUnit runner prints; it doesn't go red. A prototype that needs real tests is no longer a prototype: hand it to the `tdd` skill.
+- **Don't touch hardware.** The simulation or pure numbers answer the question; a real robot needs a person to enable it.
 - **Don't generalise.** No "what if we wanted to support X later." The prototype answers one question.
-- **Don't blur the logic and the page together.** If the pure module references the DOM, `document`, or button handlers, it's no longer liftable. Keep the page as a thin shell over a pure module.
-- **Don't reach for a framework, bundler, or server.** One file the recipient double-clicks; a React app or a dev server defeats "shareable".
-- **Don't ship the HTML shell into production.** The page is optimised for being clicked through by hand. The logic module behind it is the bit worth keeping.
+- **Don't blur the logic and the runner together.** If the pure module reaches into the scheduler, the HAL or the test, it's no longer liftable. Keep the runner a thin shell over a pure module.
+- **Don't ship the runner into production.** It is optimised for printing a scenario. The logic module behind it is the bit worth keeping.
