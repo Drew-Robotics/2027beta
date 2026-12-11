@@ -210,6 +210,7 @@ public class Robot extends OpModeRobot {
             drive.getGyroOrientation(),
             drive.getModulePositions(),
             TelemetryRegistry.getTable("/Drive"));
+    poseEstimator.resetPose(FieldConstants.BOOT_POSE);
 
     // The safe state of the whole robot is one block a reviewer can read, rather than something
     // they have to know idle() would have defaulted to.

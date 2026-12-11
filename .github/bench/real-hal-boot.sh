@@ -84,7 +84,8 @@ REMOTE
 window="journalctl -u robot --since '@$since' -o short-iso-precise --no-pager"
 on_bench "$window | tail -500" > "$JOURNAL"
 started_ok=$(on_bench "$window | grep -c 'Robot program startup complete'")
-mrc_mismatch=$(on_bench "$window | grep -c 'MRC API version mismatch'")
+# The HAL's three ways of refusing the image (MrcLibDs.cpp), each followed by std::terminate.
+mrc_mismatch=$(on_bench "$window | grep -c -E 'Error: MRC API version (\\([0-9]+\\) too (old|new)|check failed)'")
 complete=$(on_bench "$window | grep -m1 'Robot program startup complete'" | cut -d' ' -f1)
 
 fact() { echo "$facts" | sed -n "s/^$1=//p" | head -1; }
@@ -143,7 +144,7 @@ assert() {
 
   if [ "${mrc_mismatch:-0}" -gt 0 ]; then
     assert fail "the image and the library disagree" \
-      "\`MRC API version mismatch\` is in the journal. The OS image and WPILib are a pair: reflash the bench from LimelightVision/systemcore-os-public, or move the WPILib pin back to an alpha the image accepts."
+      "\`Error: MRC API version … too old\`, \`too new\` or \`check failed\` is in the journal. The OS image and WPILib are a pair: reflash the bench from LimelightVision/systemcore-os-public, or move the WPILib pin back to an alpha the image accepts."
   else
     assert pass "no MRC API mismatch" "The image accepts the API this build asks for."
   fi

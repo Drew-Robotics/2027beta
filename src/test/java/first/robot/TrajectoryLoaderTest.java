@@ -57,14 +57,7 @@ class TrajectoryLoaderTest {
 
     var sample = trajectory.start();
     assertEquals(0.0, sample.time, EPSILON);
-    assertEquals(FieldConstants.fromCornerX(1.0), sample.pose.getX(), EPSILON);
-    assertEquals(FieldConstants.fromCornerY(2.0), sample.pose.getY(), EPSILON);
-    assertEquals(0.5, sample.pose.getRotation().getRadians(), EPSILON);
-    assertEquals(3.0, sample.velocity.vx, EPSILON);
-    assertEquals(4.0, sample.velocity.vy, EPSILON);
     assertEquals(0.25, sample.velocity.omega, EPSILON);
-    assertEquals(5.0, sample.acceleration.ax, EPSILON);
-    assertEquals(6.0, sample.acceleration.ay, EPSILON);
     assertEquals(0.75, sample.acceleration.alpha, EPSILON);
   }
 
@@ -132,25 +125,38 @@ class TrajectoryLoaderTest {
     assertTrue(thrown.getMessage().contains("Path"), thrown.getMessage());
   }
 
-  // Choreo's frame is the corner and the robot's is the centre, so the load is the one place the
-  // two meet. The heading and both vectors are left alone because a translation does not turn them.
+  // Choreo draws from the blue corner with +X toward red; WPILib's frame is field centre with +X
+  // toward blue. The load is the one place the two meet, so a half turn about the centre happens
+  // here: x and y count back from the half-field, the heading turns, and both vectors turn with it.
   @Test
-  void theCornerFrameChoreoEmitsBecomesTheFieldCentreOneTheRobotUses(@TempDir Path deploy)
-      throws IOException {
+  void theChoreoFrameBecomesWpilibsFieldFrame(@TempDir Path deploy) throws IOException {
     var sample = loaderOver(deploy, "Path", file(3, "Swerve", SAMPLES)).get("Path").start();
 
-    assertEquals(1.0 - 16.541 / 2, sample.pose.getX(), EPSILON);
-    assertEquals(2.0 - 8.0692 / 2, sample.pose.getY(), EPSILON);
-    assertEquals(0.5, sample.pose.getRotation().getRadians(), EPSILON);
-    assertEquals(3.0, sample.velocity.vx, EPSILON);
-    assertEquals(4.0, sample.velocity.vy, EPSILON);
-    assertEquals(5.0, sample.acceleration.ax, EPSILON);
-    assertEquals(6.0, sample.acceleration.ay, EPSILON);
+    assertEquals(16.541 / 2 - 1.0, sample.pose.getX(), EPSILON);
+    assertEquals(8.0692 / 2 - 2.0, sample.pose.getY(), EPSILON);
+    assertEquals(0.5 - Math.PI, sample.pose.getRotation().getRadians(), EPSILON);
+    assertEquals(-3.0, sample.velocity.vx, EPSILON);
+    assertEquals(-4.0, sample.velocity.vy, EPSILON);
+    assertEquals(0.25, sample.velocity.omega, EPSILON);
+    assertEquals(-5.0, sample.acceleration.ax, EPSILON);
+    assertEquals(-6.0, sample.acceleration.ay, EPSILON);
+    assertEquals(0.75, sample.acceleration.alpha, EPSILON);
   }
 
-  // The failure this conversion exists to kill. The flip is a rotation about the origin, so a path
-  // left in Choreo's corner frame rotates into the quadrant behind the field and takes the
-  // estimator seed with it, throwing nothing on the way.
+  // Every committed path is drawn for blue, so every one starts on the blue half, which is +X.
+  @Test
+  void aCommittedPathStartsOnTheBlueHalfOfTheField() {
+    var loader = new TrajectoryLoader(Path.of("src", "main", "deploy"));
+
+    for (var name : new String[] {"StraightAhead", "SweepLeft"}) {
+      var start = loader.get(name).start().pose;
+      assertTrue(start.getX() > 0, () -> name + " starts at x " + start.getX());
+    }
+  }
+
+  // The flip is a rotation about the origin, so a path left in Choreo's corner frame rotates into
+  // the quadrant behind the field and takes the estimator seed with it, throwing nothing on the
+  // way.
   @Test
   void aCommittedPathIsStillOnTheFieldAfterTheAllianceFlip() {
     var loader = new TrajectoryLoader(Path.of("src", "main", "deploy"));

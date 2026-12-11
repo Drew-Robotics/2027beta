@@ -5,7 +5,7 @@
 package first.robot.opmode;
 
 import first.robot.Robot;
-import first.robot.sysid.SysIdRoutine.Direction;
+import org.wpilib.command3.sysid.SysIdRoutine.Direction;
 import org.wpilib.opmode.OpMode;
 import org.wpilib.opmode.Utility;
 

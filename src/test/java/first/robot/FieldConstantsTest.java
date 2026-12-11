@@ -61,25 +61,74 @@ class FieldConstantsTest {
     assertEquals(0.75, flipped.acceleration.alpha, TOLERANCE);
   }
 
-  // The centre origin is what makes the flip a rotation, so the two conversions have to put the
-  // field's own edges symmetrically about zero. A wrong dimension shows up here and nowhere else
-  // until a path is flipped off the field.
+  // WPILib's own definition: Field.setOrigin(BLUE_ALLIANCE_WALL_RIGHT_SIDE) puts the old
+  // blue-corner origin at (length / 2, width / 2) facing a half turn, because +X is toward blue.
   @Test
-  void theCornerConversionPutsTheFieldSymmetricallyAboutTheOrigin() {
-    assertEquals(-FieldConstants.fromCornerX(16.541), FieldConstants.fromCornerX(0), TOLERANCE);
-    assertEquals(-FieldConstants.fromCornerY(8.0692), FieldConstants.fromCornerY(0), TOLERANCE);
+  void choreosOriginIsTheBlueWallsRightCornerFacingIntoTheField() {
+    var origin = FieldConstants.fromChoreo(Pose2d.ZERO);
+
+    assertEquals(16.541 / 2, origin.getX(), TOLERANCE);
+    assertEquals(8.0692 / 2, origin.getY(), TOLERANCE);
+    assertEquals(180, Math.abs(origin.getRotation().getDegrees()), TOLERANCE);
   }
 
-  // A corner-frame pose and its rotation about the field's centre both land in the converted
-  // frame as a pair the flip carries between, which is the whole reason the conversion exists.
+  // Choreo's far corner is the red wall's left side, which WPILib puts at -X, -Y.
   @Test
-  void aCornerFramePoseFlipsToTheRotationOfItselfAboutTheFieldCentre() {
-    var drawn = new Pose2d(FieldConstants.fromCornerX(2), FieldConstants.fromCornerY(2), ANGLE);
+  void choreosFarCornerIsOnTheRedHalfOfTheField() {
+    var far = FieldConstants.fromChoreo(new Pose2d(16.541, 8.0692, Rotation2d.ZERO));
 
-    var flipped = FieldConstants.flip(drawn);
+    assertEquals(-16.541 / 2, far.getX(), TOLERANCE);
+    assertEquals(-8.0692 / 2, far.getY(), TOLERANCE);
+  }
 
-    assertEquals(FieldConstants.fromCornerX(16.541 - 2), flipped.getX(), TOLERANCE);
-    assertEquals(FieldConstants.fromCornerY(8.0692 - 2), flipped.getY(), TOLERANCE);
+  // A robot drawn near the blue wall facing the red wall is on the +X half facing -X.
+  @Test
+  void aPoseDrawnNearTheBlueWallIsAtPositiveXFacingRed() {
+    var drawn = FieldConstants.fromChoreo(new Pose2d(2, 2, ANGLE));
+
+    assertEquals(16.541 / 2 - 2, drawn.getX(), TOLERANCE);
+    assertEquals(8.0692 / 2 - 2, drawn.getY(), TOLERANCE);
+    assertEquals(-150, drawn.getRotation().getDegrees(), TOLERANCE);
+  }
+
+  // The vectors are in the field frame too, so they turn with it; spin does not.
+  @Test
+  void aChoreoSampleTurnsItsVectorsWithTheFrame() {
+    var converted =
+        FieldConstants.fromChoreo(
+            new HolonomicSample(
+                0,
+                new Pose2d(1, 2, Rotation2d.ZERO),
+                new ChassisVelocities(1, 2, 0.5),
+                new ChassisAccelerations(3, 4, 0.75)));
+
+    assertEquals(-1, converted.velocity.vx, TOLERANCE);
+    assertEquals(-2, converted.velocity.vy, TOLERANCE);
+    assertEquals(0.5, converted.velocity.omega, TOLERANCE);
+    assertEquals(-3, converted.acceleration.ax, TOLERANCE);
+    assertEquals(-4, converted.acceleration.ay, TOLERANCE);
+    assertEquals(0.75, converted.acceleration.alpha, TOLERANCE);
+  }
+
+  @Test
+  void toChoreoUndoesFromChoreo() {
+    var drawn = new Pose2d(3, 1, ANGLE);
+
+    var back = FieldConstants.toChoreo(FieldConstants.fromChoreo(drawn));
+
+    assertEquals(3, back.getX(), TOLERANCE);
+    assertEquals(1, back.getY(), TOLERANCE);
+    assertEquals(30, back.getRotation().getDegrees(), TOLERANCE);
+  }
+
+  // A path drawn for blue, flipped for red, is the same path drawn from the red wall.
+  @Test
+  void aChoreoPoseFlipsToTheRotationOfItselfAboutTheFieldCentre() {
+    var flipped = FieldConstants.flip(FieldConstants.fromChoreo(new Pose2d(2, 2, ANGLE)));
+
+    assertEquals(-(16.541 / 2 - 2), flipped.getX(), TOLERANCE);
+    assertEquals(-(8.0692 / 2 - 2), flipped.getY(), TOLERANCE);
+    assertEquals(30, flipped.getRotation().getDegrees(), TOLERANCE);
   }
 
   @Test
