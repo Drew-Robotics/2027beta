@@ -13,19 +13,22 @@ import org.wpilib.opmode.Utility;
 // how long that takes is a property of the carpet. The operator watches the number settle and
 // lets go.
 @Utility(
-    group = "Characterisation",
-    description = "Spins the robot to measure the wheel radius. Hold until the estimate settles")
+    group = "SysId",
+    description = "Spins to measure wheel radius. Hold until the estimate settles")
 public class WheelRadiusCheck implements OpMode {
-  private final Bindings bindings = new Bindings();
+  private final Bindings bindings;
 
   public WheelRadiusCheck(Robot robot) {
-    bindings
-        .whileHeld(robot.driver.leftBumper(), robot.drive.measureWheelRadius(Direction.FORWARD))
-        .whileHeld(robot.driver.rightBumper(), robot.drive.measureWheelRadius(Direction.REVERSE));
+    bindings = Bindings.start("WheelRadiusCheck", () -> bind(robot));
   }
 
   @Override
   public void close() {
-    bindings.unbind();
+    bindings.close();
+  }
+
+  private static void bind(Robot robot) {
+    robot.driver.leftBumper().whileTrue(robot.drive.measureWheelRadius(Direction.FORWARD));
+    robot.driver.rightBumper().whileTrue(robot.drive.measureWheelRadius(Direction.REVERSE));
   }
 }

@@ -10,22 +10,24 @@ import org.wpilib.opmode.OpMode;
 import org.wpilib.opmode.Utility;
 
 @Utility(
-    group = "Characterisation",
-    description =
-        "Whole-robot rotation ramps, spinning on the spot. Hold to run, supervised, on the ground")
+    group = "SysId",
+    description = "Rotation ramps on the spot. Hold, supervised, on the ground")
 public class RotationCharacterisationCheck implements OpMode {
-  private final Bindings bindings = new Bindings();
+  private final Bindings bindings;
 
   public RotationCharacterisationCheck(Robot robot) {
-    bindings
-        .whileHeld(robot.driver.faceUp(), robot.drive.rotationQuasistatic(Direction.FORWARD))
-        .whileHeld(robot.driver.faceDown(), robot.drive.rotationQuasistatic(Direction.REVERSE))
-        .whileHeld(robot.driver.faceLeft(), robot.drive.rotationDynamic(Direction.FORWARD))
-        .whileHeld(robot.driver.faceRight(), robot.drive.rotationDynamic(Direction.REVERSE));
+    bindings = Bindings.start("RotationCharacterisationCheck", () -> bind(robot));
   }
 
   @Override
   public void close() {
-    bindings.unbind();
+    bindings.close();
+  }
+
+  private static void bind(Robot robot) {
+    robot.driver.faceUp().whileTrue(robot.drive.rotationQuasistatic(Direction.FORWARD));
+    robot.driver.faceDown().whileTrue(robot.drive.rotationQuasistatic(Direction.REVERSE));
+    robot.driver.faceLeft().whileTrue(robot.drive.rotationDynamic(Direction.FORWARD));
+    robot.driver.faceRight().whileTrue(robot.drive.rotationDynamic(Direction.REVERSE));
   }
 }

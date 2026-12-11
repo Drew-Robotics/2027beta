@@ -40,20 +40,19 @@ public class DrivePathCheck implements OpMode {
     leg(MetersPerSecond.zero(), LEG_SPEED.unaryMinus()),
   };
 
-  private final Trigger enabled = new Trigger(RobotState::isEnabled);
   private final TelemetryTable checkLog =
       TelemetryRegistry.getTable("/Check").getTable("DrivePath");
+  private final Bindings bindings;
 
   public DrivePathCheck(Robot robot) {
-    enabled.onTrue(drivePath(robot));
+    bindings =
+        Bindings.start(
+            "DrivePathCheck", () -> new Trigger(RobotState::isEnabled).onTrue(drivePath(robot)));
   }
 
-  // The scheduler unbinds a trigger when its opmode's id changes, and a disable does not change
-  // it: the framework tears this opmode down and builds a new one around a selection that stayed
-  // put. Without this, every re-enable leaves another live copy of the square racing the last.
   @Override
   public void close() {
-    enabled.unbind();
+    bindings.close();
   }
 
   private static ChassisVelocities leg(LinearVelocity vx, LinearVelocity vy) {

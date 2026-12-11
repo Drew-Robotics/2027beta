@@ -32,16 +32,23 @@ public class SweepLeftAuto implements OpMode {
   // path in Choreo, so it arrives in corner coordinates like the path does.
   private static final Distance ZONE_LINE = Meters.of(FieldConstants.fromCornerX(4));
 
-  private final Trigger enabled = new Trigger(RobotState::isEnabled);
-  private final Trigger pastZoneLine;
-  private final Trigger crossedZoneLine;
   private final TelemetryTable autoLog = TelemetryRegistry.getTable("/Auto");
+  private final Bindings bindings;
 
   public SweepLeftAuto(Robot robot) {
+    bindings = Bindings.start(ROUTINE, () -> bind(robot));
+  }
+
+  @Override
+  public void close() {
+    bindings.close();
+  }
+
+  private void bind(Robot robot) {
     // Measured against the path as it was drawn, so the line is in the same place on both
     // alliances and on both sides. Compared raw, this threshold is -4.27 m against a red path
     // running x +6.27 to +2.77, so the trigger is true on the first loop rather than at the zone.
-    pastZoneLine =
+    var pastZoneLine =
         new Trigger(
             () ->
                 FieldConstants.toAuthoredPathFrame(robot.poseEstimator.getEstimatedPose()).getX()
@@ -50,20 +57,8 @@ public class SweepLeftAuto implements OpMode {
     // built already past as an edge and risingEdge() does not; see the house style, §11. This
     // needs sweepLeft's resetPose to seed the robot behind the line, which the SweepLeft path
     // does — one authored starting past it would log no entry at all.
-    crossedZoneLine = pastZoneLine.risingEdge();
-    crossedZoneLine.onTrue(markZoneEntry(robot));
-    enabled.onTrue(sweepLeft(robot));
-  }
-
-  // Every trigger here was built here, so each is ours to cancel — including the edge, which is
-  // the one holding the zone-entry binding, and its parent, which has to keep polling until then
-  // for the edge to have anything to read. Without this a disable leaves the previous opmode's
-  // bindings live and the next enable runs two copies of the routine.
-  @Override
-  public void close() {
-    crossedZoneLine.unbind();
-    pastZoneLine.unbind();
-    enabled.unbind();
+    pastZoneLine.risingEdge().onTrue(markZoneEntry(robot));
+    new Trigger(RobotState::isEnabled).onTrue(sweepLeft(robot));
   }
 
   private Command markZoneEntry(Robot robot) {
