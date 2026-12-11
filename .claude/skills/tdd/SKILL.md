@@ -11,7 +11,7 @@ When exploring the codebase, read `GLOSSARY.md` (if it exists) so test names and
 
 ## What a good test is
 
-Tests verify behavior through public interfaces, not implementation details. Code can change entirely; tests shouldn't. A good test reads like a specification: "user can checkout with valid cart" tells you exactly what capability exists, and it survives refactors because it doesn't care about internal structure.
+Tests verify behavior through public interfaces, not implementation details. Code can change entirely; tests shouldn't. A good test reads like a specification: "pure rotation turns the robot and does not move it" tells you exactly what capability exists, and it survives refactors because it doesn't care about internal structure.
 
 See [tests.md](tests.md) for examples and [mocking.md](mocking.md) for mocking guidelines.
 
@@ -23,12 +23,19 @@ A **seam** is the public boundary you test at: the interface where you observe b
 
 Ask: "What's the public interface, and which seams should we test?" Give each proposed seam a one-line note on what it catches and what it misses.
 
+In this repo a seam sits in one of two tiers (`docs/adr/0013-ci-and-test-strategy.md`); name the tier with the seam:
+
+- **Tier 1**: plain JUnit 5 over pure numbers: physics, kinematics, followers, the closed autonomous loop. No vendor types, no `RobotBase`, nothing asked of the HAL. **Every numeric assertion lives here**, tight, against a clock the test owns (`RobotController.setTimeSource`).
+- **Tier 2**: the real `Robot` constructed headless, for wiring only (opmode registration, bindings, the scheduler). It calls `HAL.initialize()` before any `SimHooks` call, and asserts loosely. Run a new Tier 2 class on its own once: a missing `HAL.initialize()` segfaults alone and passes in a suite.
+
+The `test` task forks a JVM per class (`forkEvery = 1`), because the HAL, the alert table and the data log are process-wide; a test that needs shared state across classes is the wrong shape. Run one class with `./gradlew test --tests <Class>`; fix formatting with `./gradlew spotlessApply`.
+
 When the shape of that interface is itself in question (how deep the module is, where the seam belongs, what the interface should expose), call the Skill tool with "codebase-design" for the vocabulary. It is the shared source of the module, interface, depth, seam, adapter, leverage and locality terms, and it is a reference to consult, not a session to run.
 
 ## Anti-patterns
 
 - **Implementation-coupled**: mocks internal collaborators, tests private methods, or verifies through a side channel (querying the database instead of using the interface). The tell: the test breaks when you refactor but behavior hasn't changed.
-- **Tautological**: the assertion recomputes the expected value the way the code does (`expect(add(a, b)).toBe(a + b)`, a snapshot derived by hand the same way, a constant asserted equal to itself), so it passes by construction and can never disagree with the code. Expected values must come from an independent source of truth: a known-good literal, a worked example, the spec.
+- **Tautological**: the assertion recomputes the expected value the way the code does (`assertEquals(a + b, add(a, b))`, a snapshot derived by hand the same way, a constant asserted equal to itself), so it passes by construction and can never disagree with the code. Expected values must come from an independent source of truth: a known-good literal, a worked example, the spec.
 - **Mock drift**: a boundary mock returns, raises or writes something the real dependency never would, so the test passes against behaviour that doesn't exist. Take the mock's behaviour from an independent source of truth too: a recorded response, the dependency's docs or types, a contract test.
 - **Horizontal slicing**: writing all tests first, then all implementation. Bulk tests verify _imagined_ behavior: you test the _shape_ of things rather than user-facing behavior, the tests go insensitive to real changes, and you commit to test structure before understanding the implementation. Work in **vertical slices** instead: one test → one implementation → repeat, each test a **tracer bullet** that responds to what the last cycle taught you.
 

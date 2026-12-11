@@ -4,14 +4,14 @@
 
 **Integration-style**: Test through real interfaces, not mocks of internal parts.
 
-```typescript
+```java
 // GOOD: Tests observable behavior
-test("user can checkout with valid cart", async () => {
-  const cart = createCart();
-  cart.add(product);
-  const result = await checkout(cart, paymentMethod);
-  expect(result.status).toBe("confirmed");
-});
+@Test
+void pureRotationTurnsTheRobotAndDoesNotMoveIt() {
+  sim.drive(new ChassisVelocities(0, 0, 1));
+  advance(Seconds.of(2));
+  assertEquals(0, sim.truePose().getTranslation().getNorm(), 0.01);
+}
 ```
 
 Characteristics:
@@ -26,13 +26,15 @@ Characteristics:
 
 **Implementation-detail tests**: Coupled to internal structure.
 
-```typescript
+```java
 // BAD: Tests implementation details
-test("checkout calls paymentService.process", async () => {
-  const mockPayment = jest.mock(paymentService);
-  await checkout(cart, payment);
-  expect(mockPayment.process).toHaveBeenCalledWith(cart.total);
-});
+@Test
+void driveCallsKinematicsOncePerLoop() {
+  var kinematics = new CountingKinematics(config.moduleLocations());
+  var drive = new Drive(kinematics);
+  drive.drive(new ChassisVelocities(1, 0, 0));
+  assertEquals(1, kinematics.calls);
+}
 ```
 
 Red flags:
@@ -44,34 +46,39 @@ Red flags:
 - Test name describes HOW not WHAT
 - Verifying through external means instead of interface
 
-```typescript
+```java
 // BAD: Bypasses interface to verify
-test("createUser saves to database", async () => {
-  await createUser({ name: "Alice" });
-  const row = await db.query("SELECT * FROM users WHERE name = ?", ["Alice"]);
-  expect(row).toBeDefined();
-});
+@Test
+void resetPoseWritesTheOdometryField() throws Exception {
+  drive.resetPose(START);
+  var field = Drive.class.getDeclaredField("odometry");
+  field.setAccessible(true);
+  assertNotNull(field.get(drive));
+}
 
 // GOOD: Verifies through interface
-test("createUser makes user retrievable", async () => {
-  const user = await createUser({ name: "Alice" });
-  const retrieved = await getUser(user.id);
-  expect(retrieved.name).toBe("Alice");
-});
+@Test
+void resetPoseIsWhereTheRobotThinksItIs() {
+  drive.resetPose(START);
+  assertEquals(START, drive.getPose());
+}
 ```
 
 **Tautological tests**: Expected value restates the implementation, so the test passes by construction.
 
-```typescript
+```java
 // BAD: Expected value is recomputed the way the code computes it
-test("calculateTotal sums line items", () => {
-  const items = [{ price: 10 }, { price: 5 }];
-  const expected = items.reduce((sum, i) => sum + i.price, 0);
-  expect(calculateTotal(items)).toBe(expected);
-});
+@Test
+void wheelSpeedIsMotorSpeedOverTheReduction() {
+  double expected = MOTOR_RPM / DriveConstants.DRIVE_REDUCTION;
+  assertEquals(expected, DriveConstants.wheelRpm(MOTOR_RPM), 1e-9);
+}
 
 // GOOD: Expected value is an independent, known literal
-test("calculateTotal sums line items", () => {
-  expect(calculateTotal([{ price: 10 }, { price: 5 }])).toBe(15);
-});
+@Test
+void wheelSpeedIsMotorSpeedOverTheReduction() {
+  assertEquals(1000.0, DriveConstants.wheelRpm(6750.0), 1e-9);
+}
 ```
+
+Tolerances are part of the assertion: a Tier 1 test is deterministic given a fixed `dt`, so it can be tight. Derive the tolerance from the physics or the spec, not from whatever the first run printed.

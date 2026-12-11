@@ -2,10 +2,11 @@
 
 Mock at **system boundaries** only:
 
-- External APIs (payment, email, etc.)
-- Databases (sometimes - prefer test DB)
-- Time/randomness
-- File system (sometimes)
+- Hardware (SPARKs, the gyro, cameras): in this repo the simulation is the stand-in, behind ADR 0010's vendor-free seam, so a Tier 1 test drives `first.robot.sim` rather than a fake motor
+- Time: point `RobotController.setTimeSource` at a counter the test advances (nanoseconds, not microseconds)
+- File system (sometimes): the deploy directory, a temporary log directory
+
+There is no mocking library on the test classpath. A stand-in is a small hand-written class or lambda.
 
 Don't mock:
 
@@ -21,39 +22,38 @@ At system boundaries, design interfaces that are easy to mock:
 
 Pass external dependencies in rather than creating them internally:
 
-```typescript
-// Easy to mock
-function processPayment(order, paymentClient) {
-  return paymentClient.charge(order.total);
+```java
+// Easy to mock: a test hands it a temporary directory
+public TrajectoryLoader(Path deployDirectory) {
+  // ...
 }
 
 // Hard to mock
-function processPayment(order) {
-  const client = new StripeClient(process.env.STRIPE_KEY);
-  return client.charge(order.total);
+public TrajectoryLoader() {
+  Path deployDirectory = Filesystem.getDeployDirectory().toPath();
+  // ...
 }
 ```
 
-**2. Prefer SDK-style interfaces over generic fetchers**
+**2. Prefer specific interfaces over generic ones**
 
-Create specific functions for each external operation instead of one generic function with conditional logic:
+Create a specific method for each external operation instead of one generic method with conditional logic:
 
-```typescript
-// GOOD: Each function is independently mockable
-const api = {
-  getUser: (id) => fetch(`/users/${id}`),
-  getOrders: (userId) => fetch(`/users/${userId}/orders`),
-  createOrder: (data) => fetch('/orders', { method: 'POST', body: data }),
-};
+```java
+// GOOD: Each method is independently mockable
+interface Gyro {
+  Rotation2d yaw();
+  AngularVelocity yawRate();
+}
 
 // BAD: Mocking requires conditional logic inside the mock
-const api = {
-  fetch: (endpoint, options) => fetch(endpoint, options),
-};
+interface Gyro {
+  double read(String signal);
+}
 ```
 
-The SDK approach means:
+The specific approach means:
 - Each mock returns one specific shape
 - No conditional logic in test setup
-- Easier to see which endpoints a test exercises
-- Type safety per endpoint
+- Easier to see which signals a test exercises
+- Type safety per signal
