@@ -23,16 +23,16 @@ Spend disproportionate effort here. **Be aggressive. Be creative. Refuse to give
 
 ### Ways to construct one, in roughly this order
 
-1. **Failing test** at whatever seam reaches the bug: unit, integration, e2e.
-2. **Curl / HTTP script** against a running dev server.
-3. **CLI invocation** with a fixture input, diffing stdout against a known-good snapshot.
-4. **Headless browser script** (Playwright / Puppeteer) that drives the UI and asserts on DOM/console/network.
-5. **Replay a captured trace.** Save a real network request / payload / event log to disk; replay it through the code path in isolation.
-6. **Throwaway harness.** Spin up a minimal subset of the system (one service, mocked deps) that exercises the bug code path with a single function call.
+1. **Failing test** at whatever seam reaches the bug. A wrong number is a **Tier 1** JUnit test (pure numbers, a clock the test owns); a wiring bug (opmode, binding, scheduler) is a **Tier 2** test that calls `HAL.initialize()` first. Run one class with `./gradlew test --tests <Class>`. Tiers: `docs/adr/0013-ci-and-test-strategy.md`.
+2. **Simulation run.** `./gradlew run` starts the sim with the GUI and Driver Station; `./gradlew commandLog` drives a scripted match headless and `./gradlew sysidLog` runs the characterisation routines, each leaving a WPILOG under `logs/`.
+3. **Read a WPILOG.** A small Python script over a log in `logs/` (or one copied off the robot) that prints the signal in question, so the loop is "run, read, compare". `.github/bench/wpilog-stats.py` is a working parser to start from. The **file** stores microseconds; the Java API is nanoseconds in both directions.
+4. **Bench sim-hitl.** `.github/bench/sim-hitl.sh` runs a `linuxarm64` sim build on the bench Pi and prints what it asserts; `real-hal-boot.sh` boots the real HAL there. See `docs/bench-runner.md`. Slow and shared, so reach for it only when the bug needs the Pi.
+5. **Replay a captured trace.** Save a real log, trajectory or event sequence to disk; replay it through the code path in isolation.
+6. **Throwaway harness.** Spin up a minimal subset of the system (one mechanism against the sim, stubbed inputs) that exercises the bug code path with a single call.
 7. **Property / fuzz loop.** If the bug is "sometimes wrong output", run 1000 random inputs and look for the failure mode.
 8. **Bisection harness.** If the bug appeared between two known states (commit, dataset, version), automate "boot at state X, check, repeat" so you can `git bisect run` it.
 9. **Differential loop.** Run the same input through old-version vs new-version (or two configs) and diff outputs.
-10. **HITL bash script.** Last resort. If a human must click, drive _them_ with `scripts/hitl-loop.template.sh` so the loop is still structured. Captured output feeds back to you.
+10. **HITL bash script.** Last resort. If a human must enable a real robot or watch it move, drive _them_ with `scripts/hitl-loop.template.sh` so the loop is still structured. Captured output feeds back to you.
 
 Build the right feedback loop, and the bug is 90% fixed.
 
@@ -52,11 +52,11 @@ The goal is not a clean repro but a **higher reproduction rate**. Loop the trigg
 
 ### When you genuinely cannot build a loop
 
-Stop and say so explicitly. List what you tried. Ask the user for: (a) access to whatever environment reproduces it, (b) a redacted captured artifact (HAR file, log dump, core dump, screen recording with timestamps), or (c) permission to add temporary production instrumentation. Do **not** proceed to hypothesise without a loop.
+Stop and say so explicitly. List what you tried. Ask the user for: (a) access to whatever environment reproduces it, (b) a redacted captured artifact (a WPILOG from the robot, the journal, a core dump, a video with timestamps), or (c) permission to add temporary production instrumentation. Do **not** proceed to hypothesise without a loop.
 
 ### Completion criterion: a tight loop that goes red
 
-Phase 1 is done when the loop is **tight** and **red-capable**: you can name **one command** (a script path, a test invocation, a curl) that you have **already run at least once** (show the invocation and its output, redacted), and that is:
+Phase 1 is done when the loop is **tight** and **red-capable**: you can name **one command** (a script path, a test invocation, a Gradle task) that you have **already run at least once** (show the invocation and its output, redacted), and that is:
 
 - [ ] **Red-capable**: it drives the actual bug code path and asserts the **user's exact symptom**, so it can go red on this bug and green once fixed. Not "runs without erroring"; it must be able to _catch this specific bug_.
 - [ ] **Deterministic**: same verdict every run (flaky bugs: a pinned, high reproduction rate, per above).
@@ -109,7 +109,7 @@ Tool preference:
 
 **Tag every debug log** with a unique prefix, e.g. `[DEBUG-a4f2]`. Cleanup at the end becomes a single grep. Untagged logs survive; tagged logs die.
 
-**Perf branch.** For performance regressions, logs are usually wrong. Instead: establish a baseline measurement (timing harness, `performance.now()`, profiler, query plan), then bisect. Measure first, fix second.
+**Perf branch.** For performance regressions, logs are usually wrong. Instead: establish a baseline measurement (timing harness, `System.nanoTime()`, the loop-time signal in the log, JFR), then bisect. Measure first, fix second.
 
 ## Phase 5: Fix + regression test
 
