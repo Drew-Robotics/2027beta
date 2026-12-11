@@ -7,11 +7,9 @@ package first.robot.opmode;
 import org.wpilib.command3.Command;
 import org.wpilib.command3.Scheduler;
 
-// A binding made in an opmode's constructor is scoped to the Driver Station selection, and a
-// disable closes and rebuilds the opmode without changing it, so a binding left there runs a second
-// copy of the routine on the next enable. A binding made inside a command is scoped to that command
-// instead, so the opmode binds inside one and cancels it on close. What those bindings start runs
-// as its child. No requirements, so a disable cancels it only when a child needs a mechanism.
+// Workaround for allwpilib #9558: a disable rebuilds the opmode without ending its binding scope,
+// so bindings are made inside a command that close() cancels. Delete once #9793 or an equivalent
+// lands and Robot can extend CommandOpModeRobot.
 final class Bindings implements AutoCloseable {
   private final Command scope;
 

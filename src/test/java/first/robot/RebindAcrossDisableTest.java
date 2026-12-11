@@ -4,6 +4,7 @@
 
 package first.robot;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -26,17 +27,18 @@ import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.SimHooks;
 import org.wpilib.units.measure.Time;
 
-// A disable closes the opmode and rebuilds it around a selection that stayed put, so the binding
-// scope keyed on the selection never ends. If close() does not take the first opmode's binding
-// back, the second enable starts the routine twice. The routine is left to finish before each
-// disable: one still running when the robot disables is cancelled with its whole ancestry, which
-// would take the binding with it and hide a close() that does nothing.
+// A disable closes the opmode and rebuilds it around a selection that stayed put. The first enable
+// lets the square finish, so a second start on the next enable can only come from something the
+// first opmode left behind. The second is disabled in the settle, when nothing is driving and the
+// scheduler's own disable cancel does not reach the routine, so only end() stops it.
 @ResourceLock("timing")
 class RebindAcrossDisableTest {
   private static final String OPMODE = "DrivePathCheck";
   private static final String ROUTINE = "Check.DrivePath";
-  // Longer than the square, which is four 1.5 s legs and a 0.5 s settle.
-  private static final Time HOLD = Seconds.of(8);
+  // The square is four 1.5 s legs and a 0.5 s settle.
+  private static final Time PAST_THE_SQUARE = Seconds.of(8);
+  private static final Time IN_THE_SETTLE = Seconds.of(6.25);
+  private static final Time AFTER = Seconds.of(1);
   private static final Time SHUTDOWN = Seconds.of(5);
 
   @BeforeEach
@@ -53,7 +55,7 @@ class RebindAcrossDisableTest {
   }
 
   @Test
-  void eachEnableStartsTheRoutineOnce() {
+  void eachEnableStartsTheRoutineOnceAndADisableEndsIt() {
     List<SchedulerEvent> events = Collections.synchronizedList(new ArrayList<>());
     Scheduler.getDefault().addEventListener(events::add);
 
@@ -68,10 +70,10 @@ class RebindAcrossDisableTest {
       DriverStationSim.notifyNewData();
 
       select();
-      setEnabled(true);
-      setEnabled(false);
-      setEnabled(true);
-      setEnabled(false);
+      setEnabled(true, PAST_THE_SQUARE);
+      setEnabled(false, AFTER);
+      setEnabled(true, IN_THE_SETTLE);
+      setEnabled(false, AFTER);
     } finally {
       robot.endCompetition();
       joinQuietly(thread);
@@ -80,16 +82,27 @@ class RebindAcrossDisableTest {
     }
 
     assertNull(failure.get());
-    long starts;
+    List<SchedulerEvent> routine;
     synchronized (events) {
-      starts =
-          events.stream()
-              .filter(
-                  e ->
-                      e instanceof SchedulerEvent.Scheduled s && ROUTINE.equals(s.command().name()))
-              .count();
+      routine = events.stream().filter(e -> ROUTINE.equals(commandOf(e))).toList();
     }
-    assertEquals(2, starts, "two enables should start " + ROUTINE + " twice");
+    assertAll(
+        () -> assertEquals(2, count(routine, SchedulerEvent.Scheduled.class), "starts"),
+        () -> assertEquals(1, count(routine, SchedulerEvent.Completed.class), "completions"),
+        () -> assertEquals(1, count(routine, SchedulerEvent.Canceled.class), "cancellations"));
+  }
+
+  private static String commandOf(SchedulerEvent event) {
+    return switch (event) {
+      case SchedulerEvent.Scheduled e -> e.command().name();
+      case SchedulerEvent.Completed e -> e.command().name();
+      case SchedulerEvent.Canceled e -> e.command().name();
+      default -> "";
+    };
+  }
+
+  private static long count(List<SchedulerEvent> events, Class<? extends SchedulerEvent> type) {
+    return events.stream().filter(type::isInstance).count();
   }
 
   private static void select() {
@@ -102,10 +115,10 @@ class RebindAcrossDisableTest {
     SimHooks.stepTiming(Constants.LOOP_PERIOD.in(Seconds));
   }
 
-  private static void setEnabled(boolean enabled) {
+  private static void setEnabled(boolean enabled, Time hold) {
     DriverStationSim.setEnabled(enabled);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(HOLD.in(Seconds));
+    SimHooks.stepTiming(hold.in(Seconds));
   }
 
   private static void joinQuietly(Thread thread) {

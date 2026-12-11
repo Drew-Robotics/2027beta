@@ -10,8 +10,8 @@ import static org.wpilib.units.Units.Seconds;
 import first.robot.FieldConstants;
 import first.robot.Robot;
 import org.wpilib.command3.Command;
+import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
-import org.wpilib.driverstation.RobotState;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.opmode.Autonomous;
 import org.wpilib.opmode.OpMode;
@@ -33,18 +33,26 @@ public class SweepLeftAuto implements OpMode {
   private static final Distance ZONE_LINE = Meters.of(FieldConstants.fromCornerX(4));
 
   private final TelemetryTable autoLog = TelemetryRegistry.getTable("/Auto");
-  private final Bindings bindings;
+  private final Command routine;
 
   public SweepLeftAuto(Robot robot) {
-    bindings = Bindings.start(ROUTINE, () -> bind(robot));
+    routine = sweepLeft(robot);
   }
 
   @Override
-  public void close() {
-    bindings.close();
+  public void start() {
+    Scheduler.getDefault().schedule(routine);
   }
 
-  private void bind(Robot robot) {
+  // A disable cancels the routine only if it is awaiting something that needs the drive at that
+  // moment, and the next enable builds a new opmode that starts its own.
+  @Override
+  public void end() {
+    Scheduler.getDefault().cancel(routine);
+  }
+
+  // Made inside the routine, so the binding is scoped to it and goes when it does.
+  private void bindZoneEntry(Robot robot) {
     // Measured against the path as it was drawn, so the line is in the same place on both
     // alliances and on both sides. Compared raw, this threshold is -4.27 m against a red path
     // running x +6.27 to +2.77, so the trigger is true on the first loop rather than at the zone.
@@ -55,10 +63,9 @@ public class SweepLeftAuto implements OpMode {
                     >= ZONE_LINE.in(Meters));
     // Past the line is not across it, and only across it is a zone entry. onTrue counts a trigger
     // built already past as an edge and risingEdge() does not; see the house style, §11. This
-    // needs sweepLeft's resetPose to seed the robot behind the line, which the SweepLeft path
+    // needs resetPose to have seeded the robot behind the line first, which the SweepLeft path
     // does — one authored starting past it would log no entry at all.
     pastZoneLine.risingEdge().onTrue(markZoneEntry(robot));
-    new Trigger(RobotState::isEnabled).onTrue(sweepLeft(robot));
   }
 
   private Command markZoneEntry(Robot robot) {
@@ -79,6 +86,7 @@ public class SweepLeftAuto implements OpMode {
               // Seeded from the path the robot is about to drive, after the same alliance flip the
               // follower will apply, so the first sample's error is where the robot was placed.
               robot.poseEstimator.resetPose(robot.trajectory(PATH).start().pose);
+              bindZoneEntry(robot);
 
               coroutine.fork(elapsed());
               coroutine.await(robot.drive.followPath(PATH));

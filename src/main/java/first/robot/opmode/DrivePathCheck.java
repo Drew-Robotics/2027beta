@@ -11,8 +11,7 @@ import static org.wpilib.units.Units.Seconds;
 
 import first.robot.Robot;
 import org.wpilib.command3.Command;
-import org.wpilib.command3.Trigger;
-import org.wpilib.driverstation.RobotState;
+import org.wpilib.command3.Scheduler;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Transform2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
@@ -28,7 +27,7 @@ public class DrivePathCheck implements OpMode {
   private static final LinearVelocity LEG_SPEED = MetersPerSecond.of(1);
   private static final Time LEG_DURATION = Seconds.of(1.5);
   private static final Time SETTLE = Seconds.of(0.5);
-  private static final Pose2d START = Pose2d.ZERO;
+  private static final Pose2d ORIGIN = Pose2d.ZERO;
 
   // The square closes, so whatever pose the estimator reports at the end is the whole of the
   // odometry error. Nothing here needs a ground truth, which is what makes it the same check on
@@ -42,17 +41,22 @@ public class DrivePathCheck implements OpMode {
 
   private final TelemetryTable checkLog =
       TelemetryRegistry.getTable("/Check").getTable("DrivePath");
-  private final Bindings bindings;
+  private final Command routine;
 
   public DrivePathCheck(Robot robot) {
-    bindings =
-        Bindings.start(
-            "DrivePathCheck", () -> new Trigger(RobotState::isEnabled).onTrue(drivePath(robot)));
+    routine = drivePath(robot);
   }
 
   @Override
-  public void close() {
-    bindings.close();
+  public void start() {
+    Scheduler.getDefault().schedule(routine);
+  }
+
+  // A disable cancels the square only if a leg is driving at that moment; in the settle it would
+  // run on, and report, after the robot was disabled.
+  @Override
+  public void end() {
+    Scheduler.getDefault().cancel(routine);
   }
 
   private static ChassisVelocities leg(LinearVelocity vx, LinearVelocity vy) {
@@ -62,7 +66,7 @@ public class DrivePathCheck implements OpMode {
   private Command drivePath(Robot robot) {
     return Command.noRequirements(
             coroutine -> {
-              robot.poseEstimator.resetPose(START);
+              robot.poseEstimator.resetPose(ORIGIN);
               // A residual left over from the previous run is indistinguishable from this run's
               // until the run that produced it is over.
               checkLog.log("Complete", false);
@@ -82,7 +86,7 @@ public class DrivePathCheck implements OpMode {
 
               // The odometry-only pose, not the fused one. A vision update would correct the
               // residual away and leave this reporting perfect wheels.
-              var residual = robot.poseEstimator.getOdometryOnlyPose().toPose2d().minus(START);
+              var residual = robot.poseEstimator.getOdometryOnlyPose().toPose2d().minus(ORIGIN);
               checkLog.log("Residual", residual, Transform2d.struct);
               checkLog.log("ResidualDistance", Meters.of(residual.getTranslation().getNorm()));
               checkLog.log("ResidualRotation", residual.getRotation().getMeasure());

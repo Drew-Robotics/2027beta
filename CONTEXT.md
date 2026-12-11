@@ -135,7 +135,8 @@ The index of the ADRs themselves is
   Bindings made in an opmode constructor are scoped to the Driver
   Station selection and are dropped when it changes, which a disable
   does not do; bindings made inside a command are dropped when that
-  command ends. Opmodes use the second, through `Bindings`. Scoping is
+  command ends. Gamepad opmodes use the second, through `Bindings`, until
+  allwpilib #9793 fixes #9558; autos schedule in `start()` instead. Scoping is
   the mechanical reason we run
   `OpModeRobot` ([ADR 0001](docs/adr/0001-opmoderobot-and-commands-v3.md)).
 - **Scheduler** — the object that runs commands. Every mechanism takes
