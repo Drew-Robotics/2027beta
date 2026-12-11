@@ -209,7 +209,7 @@ public final class DriveConstants {
   public static final Velocity<VoltageUnit> STEER_RAMP_RATE = Volts.of(0.25).per(Second);
 
   // Small because the azimuth axis has nothing in front of it — no profile, and the position
-  // loop is not running during a test — so the step is a step against the stop. The carried
+  // loop is not running during a test — so the step is a step against the stop. The upstream
   // routine's own default is 7 V, which is a drivetrain's number on a 26:1 steering stage.
   public static final Voltage STEER_STEP_VOLTAGE = Volts.of(3);
 

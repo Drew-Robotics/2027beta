@@ -24,7 +24,6 @@ import first.robot.DriveConstants;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SimModuleState;
 import first.robot.sim.SwerveDriveSim;
-import first.robot.sysid.SysIdRoutine.Direction;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,6 +47,8 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.wpilib.command3.Command;
 import org.wpilib.command3.Mechanism;
 import org.wpilib.command3.Scheduler;
+import org.wpilib.command3.sysid.SysIdRoutine;
+import org.wpilib.command3.sysid.SysIdRoutine.Direction;
 import org.wpilib.datalog.DataLogReader;
 import org.wpilib.datalog.DataLogRecord;
 import org.wpilib.datalog.StringLogEntry;
@@ -154,25 +155,25 @@ class CharacterisationTest {
 
     var drive =
         new SysIdRoutine(
-            new SysIdRoutine.Config(
+            SysIdRoutine.Config.useDataLog(
                 DriveConstants.DRIVE_RAMP_RATE,
                 DriveConstants.DRIVE_STEP_VOLTAGE,
                 DriveConstants.CHARACTERISATION_TIMEOUT),
-            new SysIdRoutine.Mechanism(this::commandDrive, this::logDrive, wheels, DRIVE_LOG));
+            new SysIdRoutine.SysIdMechanism(this::commandDrive, this::logDrive, wheels, DRIVE_LOG));
     var steer =
         new SysIdRoutine(
-            new SysIdRoutine.Config(
+            SysIdRoutine.Config.useDataLog(
                 DriveConstants.STEER_RAMP_RATE,
                 DriveConstants.DRIVE_STEP_VOLTAGE,
                 DriveConstants.CHARACTERISATION_TIMEOUT),
-            new SysIdRoutine.Mechanism(this::commandSteer, this::logSteer, wheels, STEER_LOG));
+            new SysIdRoutine.SysIdMechanism(this::commandSteer, this::logSteer, wheels, STEER_LOG));
     var rotation =
         new SysIdRoutine(
-            new SysIdRoutine.Config(
+            SysIdRoutine.Config.useDataLog(
                 DriveConstants.ROTATION_RAMP_RATE,
                 DriveConstants.ROTATION_STEP_VOLTAGE,
                 DriveConstants.CHARACTERISATION_TIMEOUT),
-            new SysIdRoutine.Mechanism(
+            new SysIdRoutine.SysIdMechanism(
                 this::commandRotation, this::logRotation, wheels, ROTATION_LOG));
 
     // start() first, and only then the NetworkTables flag: logNetworkTables() with no log yet

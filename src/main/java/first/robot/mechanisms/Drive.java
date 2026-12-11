@@ -30,8 +30,6 @@ import first.robot.Hardware;
 import first.robot.HolonomicPathFollower;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SwerveDriveSim;
-import first.robot.sysid.SysIdRoutine;
-import first.robot.sysid.SysIdRoutine.Direction;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -43,6 +41,8 @@ import org.wpilib.command3.Mechanism;
 import org.wpilib.command3.NeedsNameBuilderStage;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.button.CommandGamepad;
+import org.wpilib.command3.sysid.SysIdRoutine;
+import org.wpilib.command3.sysid.SysIdRoutine.Direction;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.math.filter.SlewRateLimiter;
 import org.wpilib.math.geometry.Pose2d;
@@ -169,25 +169,27 @@ public class Drive implements Mechanism {
     // so one name shared would append three mechanisms' data into one set of columns.
     driveCharacterisation =
         new SysIdRoutine(
-            new SysIdRoutine.Config(
+            SysIdRoutine.Config.useDataLog(
                 DriveConstants.DRIVE_RAMP_RATE,
                 DriveConstants.DRIVE_STEP_VOLTAGE,
                 DriveConstants.CHARACTERISATION_TIMEOUT),
-            new SysIdRoutine.Mechanism(this::characteriseDrive, this::logDriveRamp, this, "drive"));
+            new SysIdRoutine.SysIdMechanism(
+                this::characteriseDrive, this::logDriveRamp, this, "drive"));
     steerCharacterisation =
         new SysIdRoutine(
-            new SysIdRoutine.Config(
+            SysIdRoutine.Config.useDataLog(
                 DriveConstants.STEER_RAMP_RATE,
                 DriveConstants.STEER_STEP_VOLTAGE,
                 DriveConstants.CHARACTERISATION_TIMEOUT),
-            new SysIdRoutine.Mechanism(this::characteriseSteer, this::logSteerRamp, this, "steer"));
+            new SysIdRoutine.SysIdMechanism(
+                this::characteriseSteer, this::logSteerRamp, this, "steer"));
     rotationCharacterisation =
         new SysIdRoutine(
-            new SysIdRoutine.Config(
+            SysIdRoutine.Config.useDataLog(
                 DriveConstants.ROTATION_RAMP_RATE,
                 DriveConstants.ROTATION_STEP_VOLTAGE,
                 DriveConstants.CHARACTERISATION_TIMEOUT),
-            new SysIdRoutine.Mechanism(
+            new SysIdRoutine.SysIdMechanism(
                 this::characteriseRotation, this::logRotationRamp, this, "rotation"));
 
     if (RobotBase.isSimulation()) {
@@ -305,7 +307,7 @@ public class Drive implements Mechanism {
   // kS it keeps even though the kV and kA beside it have nowhere to go on a position loop.
   //
   // Each settles its modules into the azimuth the ramp pushes along before handing over to the
-  // carried routine, whose own command keeps its upstream name — "sysid-quasistatic-forward-drive"
+  // upstream routine, whose own command keeps its upstream name — "sysid-quasistatic-forward-drive"
   // and its siblings — because the analyser's readers already know them.
   public Command driveQuasistatic(Direction direction) {
     return settledDriveRun(
