@@ -24,10 +24,6 @@ public final class FieldConstants {
   // BLUE_ALLIANCE_WALL_RIGHT_SIDE). Choreo's field is 16.541 x 8.0692 m.
   private static final Pose2d CHOREO_ORIGIN = new Pose2d(16.541 / 2, 8.0692 / 2, Rotation2d.PI);
 
-  // Before anything seeds it, the robot assumes it was switched on at field centre facing the red
-  // wall, so the gyro's zero is a field heading of a half turn.
-  public static final Pose2d BOOT_POSE = new Pose2d(0, 0, Rotation2d.PI);
-
   private FieldConstants() {}
 
   public static Pose2d fromChoreo(Pose2d choreo) {
@@ -100,6 +96,11 @@ public final class FieldConstants {
 
   public static Pose2d mirror(Pose2d pose) {
     return new Pose2d(pose.getX(), -pose.getY(), pose.getRotation().unaryMinus());
+  }
+
+  // +X is the blue wall, so a blue driver's back is to +X and a red driver's to -X.
+  public static Rotation2d facingAwayFromDriver(boolean onRed) {
+    return onRed ? Rotation2d.ZERO : Rotation2d.PI;
   }
 
   // Default to blue until the Driver Station reports an alliance.

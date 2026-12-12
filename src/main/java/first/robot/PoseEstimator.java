@@ -9,6 +9,7 @@ import static org.wpilib.units.Units.Seconds;
 import org.wpilib.math.estimator.SwerveDrivePoseEstimator3d;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
@@ -36,26 +37,37 @@ public final class PoseEstimator {
   private final TelemetryTable odometryLog;
   private final TelemetryTable visionLog;
 
+  private final Rotation2d gyroYawAtBoot;
+  private Rotation2d gyroYaw;
+
+  // Teleop's heading is the gyro plus this, never the estimate, so a vision update cannot move a
+  // driver's forward. Null until a seed or a rezero says where the robot points.
+  private Rotation2d driverHeadingOffset;
+
   public PoseEstimator(
       SwerveDriveKinematics kinematics,
       Rotation3d gyroHeading,
       SwerveModulePosition[] modulePositions,
+      Pose2d bootPose,
       TelemetryTable log) {
     odometryLog = log.getTable("Odometry");
     visionLog = log.getTable("Vision");
-    fused = estimator(kinematics, gyroHeading, modulePositions);
-    odometryOnly = estimator(kinematics, gyroHeading, modulePositions);
+    fused = estimator(kinematics, gyroHeading, modulePositions, bootPose);
+    odometryOnly = estimator(kinematics, gyroHeading, modulePositions, bootPose);
+    gyroYawAtBoot = gyroHeading.toRotation2d();
+    gyroYaw = gyroYawAtBoot;
   }
 
   private static SwerveDrivePoseEstimator3d estimator(
       SwerveDriveKinematics kinematics,
       Rotation3d gyroHeading,
-      SwerveModulePosition[] modulePositions) {
+      SwerveModulePosition[] modulePositions,
+      Pose2d bootPose) {
     return new SwerveDrivePoseEstimator3d(
         kinematics,
         gyroHeading,
         modulePositions,
-        Pose3d.ZERO,
+        new Pose3d(bootPose),
         DriveConstants.STATE_STD_DEVS,
         UNSET_VISION_STD_DEVS);
   }
@@ -66,6 +78,7 @@ public final class PoseEstimator {
     // keyed on a different clock drops every measurement without a word. One read, so the two
     // estimators are also keyed identically.
     double now = Timer.getMonotonicTimestamp();
+    gyroYaw = gyroHeading.toRotation2d();
     fused.updateWithTime(now, gyroHeading, modulePositions);
     odometryOnly.updateWithTime(now, gyroHeading, modulePositions);
   }
@@ -91,6 +104,25 @@ public final class PoseEstimator {
     var widened = new Pose3d(pose);
     fused.resetPose(widened);
     odometryOnly.resetPose(widened);
+    // A seed says where the robot points, which is what teleop needs after an auto that started
+    // with its front to the driver.
+    driverHeadingOffset = pose.getRotation().minus(gyroYaw);
+  }
+
+  // Until something sets it, the robot is assumed to have been switched on facing away from its
+  // driver, on whichever alliance the Driver Station says now: it can arrive, or be changed, after
+  // boot.
+  public Rotation2d driverHeading(boolean onRed) {
+    var offset =
+        driverHeadingOffset != null
+            ? driverHeadingOffset
+            : FieldConstants.facingAwayFromDriver(onRed).minus(gyroYawAtBoot);
+    return gyroYaw.plus(offset);
+  }
+
+  // The driver's word that the robot is facing away from them now.
+  public void rezeroDriverHeading(boolean onRed) {
+    driverHeadingOffset = FieldConstants.facingAwayFromDriver(onRed).minus(gyroYaw);
   }
 
   public Pose2d getEstimatedPose() {

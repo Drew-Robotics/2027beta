@@ -12,7 +12,6 @@ import static org.wpilib.units.Units.Volts;
 
 import first.robot.DriveConstants;
 import org.junit.jupiter.api.Test;
-import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
 
@@ -90,18 +89,6 @@ class DriverInputTest {
 
     assertEquals(DriveConstants.MAX_VELOCITY.in(MetersPerSecond), velocities.vx, 1e-9);
     assertEquals(0, velocities.vy, 1e-9);
-  }
-
-  // The gyro reads zero as switched on, facing the red wall, so a blue driver's forward on a robot
-  // nobody has turned yet is the robot's own forward.
-  @Test
-  void aBlueDriverPushingForwardsDrivesAFreshlyBootedRobotForwards() {
-    var robotRelative =
-        Drive.driverVelocities(FORWARD, 0, 0, BLUE)
-            .toRobotRelative(Drive.fieldHeading(Rotation2d.ZERO));
-
-    assertEquals(DriveConstants.MAX_VELOCITY.in(MetersPerSecond), robotRelative.vx, 1e-9);
-    assertEquals(0, robotRelative.vy, 1e-9);
   }
 
   @Test

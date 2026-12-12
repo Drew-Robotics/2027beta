@@ -194,7 +194,8 @@ public class Drive implements Mechanism {
 
     if (RobotBase.isSimulation()) {
       physics = new SwerveDriveSim(DriveConstants.simConfig());
-      physics.resetPose(FieldConstants.BOOT_POSE);
+      physics.resetPose(
+          new Pose2d(0, 0, FieldConstants.facingAwayFromDriver(FieldConstants.onRed())));
       gyroSim = gyro.getSimState();
       simDrift = Radians.zero();
       simYaw = Radians.zero();
@@ -250,15 +251,9 @@ public class Drive implements Mechanism {
     return robotRelative(velocities, this::setVelocities).named("Drive.DriveRobotRelative");
   }
 
-  public Command driveFieldRelative(Supplier<ChassisVelocities> velocities) {
-    return fieldRelative(velocities, this::setVelocities).named("Drive.DriveFieldRelative");
-  }
-
-  // The estimator's heading, not the gyro's. The two differ by whatever a resetPose introduced —
-  // Odometry3d assigns the pose and integrates gyro deltas onto it — and a follower whose error is
-  // measured against the estimate has to be converted back in that same frame. The single-argument
-  // form above stays on the gyro deliberately: a driver's forward should not jump when a vision
-  // update moves the estimate.
+  // The estimator's heading, not the driver's. A follower whose error is measured against the
+  // estimate has to be converted back in that same frame; driverControl stays off it so a driver's
+  // forward does not jump when a vision update moves the estimate.
   public Command driveFieldRelative(
       Supplier<ChassisVelocities> velocities, Supplier<ChassisAccelerations> accelerations) {
     return run(coroutine -> {
@@ -550,11 +545,18 @@ public class Drive implements Mechanism {
   // Open loop, unlike everything else that drives: a velocity loop answers a shove by spinning the
   // wheel back to its setpoint, and a driver reads that as the robot arguing. A voltage does what
   // the stick did.
-  public Command driverControl(CommandGamepad driver) {
+  public Command driverControl(CommandGamepad driver, Supplier<Rotation2d> driverHeading) {
     // Read every loop: the alliance arrives after the Driver Station does, and latching it at
     // construction hands a red driver blue controls for the whole match.
-    return fieldRelative(
-            () -> driverVelocities(driver, FieldConstants.onRed()), this::setOpenLoopVelocities)
+    return run(coroutine -> {
+          while (true) {
+            setOpenLoopVelocities(
+                driverVelocities(driver, FieldConstants.onRed())
+                    .toRobotRelative(driverHeading.get()));
+            coroutine.yield();
+          }
+        })
+        .whenCanceled(this::stopModules)
         .named("Drive.DriverControl");
   }
 
@@ -567,24 +569,6 @@ public class Drive implements Mechanism {
           }
         })
         .whenCanceled(this::stopModules);
-  }
-
-  private NeedsNameBuilderStage fieldRelative(
-      Supplier<ChassisVelocities> velocities, Consumer<ChassisVelocities> output) {
-    return run(coroutine -> {
-          while (true) {
-            output.accept(
-                velocities
-                    .get()
-                    .toRobotRelative(fieldHeading(getGyroOrientation().toRotation2d())));
-            coroutine.yield();
-          }
-        })
-        .whenCanceled(this::stopModules);
-  }
-
-  static Rotation2d fieldHeading(Rotation2d gyroYaw) {
-    return FieldConstants.BOOT_POSE.getRotation().plus(gyroYaw);
   }
 
   private static ChassisVelocities driverVelocities(CommandGamepad driver, boolean onRed) {

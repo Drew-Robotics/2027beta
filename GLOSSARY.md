@@ -100,6 +100,10 @@ _Avoid_: flip
 The driver's *forward*, toward the field half they are not standing in; the field frame is the same whichever alliance drives, so one alliance's stick input is rotated 180° every loop. Not **the flip**.
 _Avoid_: field-oriented forward
 
+**Driver heading**:
+The field heading teleop drives by: the gyro plus an offset, never the pose estimate, so vision cannot move a driver's forward. Until set it assumes the robot was switched on facing away from its driver on the alliance the Driver Station shows now; an auto's `resetPose` or the driver's start button (**rezero**) sets it, and an alliance change after that does not.
+_Avoid_: boot pose, field-relative heading
+
 **Along-track and cross-track error**:
 The path follower's pose error rotated into the path's own heading: along-track is ahead of or behind the plan (running late), cross-track is to the side of it (steering and heading problems).
 _Avoid_: x error, y error
