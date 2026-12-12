@@ -11,3 +11,5 @@ Vision enters only through `PoseEstimator.visionUpdate(pose, monotonic seconds, 
 ## Consequences
 
 A measurement must arrive in WPILib's field frame (origin at field centre, +X toward the blue alliance wall), the frame WPILib's AprilTag layouts use.
+
+Teleop's **driver heading** is the gyro plus an offset `PoseEstimator` keeps beside the estimate, never the estimate itself, so a vision update cannot turn the driver's forward; `resetPose` sets that offset as well as the pose.

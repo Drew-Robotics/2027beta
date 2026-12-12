@@ -7,3 +7,7 @@ WPILib 2027 has no holonomic follower and ChoreoLib has no Commands v3 build, so
 - ChoreoLib: no 2027 or Commands v3 build, and a v2 scheduler beside v3 has no mutual exclusion.
 - PathPlanner: no Commands v3 or 2027 roadmap.
 - A build-time Gradle converter: puts a generated file beside its source.
+
+## Consequences
+
+An auto's `resetPose` with the path's start is also teleop's **driver heading**, so an auto that starts with the robot's front to its driver leaves teleop driving the right way.
