@@ -4,6 +4,7 @@
 
 package first.robot.mechanisms;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import first.robot.DriveConstants;
@@ -86,12 +87,42 @@ class DriverHeadingTest {
         stickForward(RED).vx > 0, "drove " + stickForward(RED) + " once the alliance was red");
   }
 
+  // An auto that starts with the robot's front to its own driver, then a teleop that has to drive
+  // it the right way anyway.
+  @Test
+  void aPoseSeededFacingTheDriverCarriesIntoTeleop() {
+    switchOnFacing(TOWARD_BLUE_WALL);
+    estimator.resetPose(new Pose2d(3, 1, TOWARD_BLUE_WALL));
+    turnTo(Rotation2d.fromDegrees(-120));
+
+    assertTrue(stickForward(BLUE).vx < 0, "drove " + stickForward(BLUE) + " after the seed");
+    assertEquals(0, stickForward(BLUE).vy, 1e-9);
+  }
+
+  // Each run of an auto seeds again, and the second seed must win over the first.
+  @Test
+  void aSecondSeedReplacesTheFirst() {
+    switchOnFacing(TOWARD_RED_WALL);
+    estimator.resetPose(new Pose2d(3, 1, TOWARD_RED_WALL));
+    turnTo(Rotation2d.fromDegrees(90));
+    estimator.resetPose(new Pose2d(3, 1, Rotation2d.fromDegrees(90)));
+    turnTo(Rotation2d.fromDegrees(-30));
+
+    assertTrue(stickForward(RED).vx > 0, "drove " + stickForward(RED) + " after a second seed");
+    assertEquals(0, stickForward(RED).vy, 1e-9);
+  }
+
   private void switchOnFacing(Rotation2d heading) {
     headingAtPowerOn = heading;
     trueHeading = heading;
     estimator =
         new PoseEstimator(
             kinematics, gyro(), stationary(), Pose2d.ZERO, new TelemetryTable(backend));
+  }
+
+  private void turnTo(Rotation2d heading) {
+    trueHeading = heading;
+    estimator.odometryUpdate(gyro(), stationary());
   }
 
   private Rotation3d gyro() {

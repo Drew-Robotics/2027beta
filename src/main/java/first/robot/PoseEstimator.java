@@ -104,6 +104,9 @@ public final class PoseEstimator {
     var widened = new Pose3d(pose);
     fused.resetPose(widened);
     odometryOnly.resetPose(widened);
+    // A seed says where the robot points, which is what teleop needs after an auto that started
+    // with its front to the driver.
+    driverHeadingOffset = pose.getRotation().minus(gyroYaw);
   }
 
   // Until something sets it, the robot is assumed to have been switched on facing away from its

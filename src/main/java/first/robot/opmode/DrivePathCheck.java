@@ -27,7 +27,6 @@ public class DrivePathCheck implements OpMode {
   private static final LinearVelocity LEG_SPEED = MetersPerSecond.of(1);
   private static final Time LEG_DURATION = Seconds.of(1.5);
   private static final Time SETTLE = Seconds.of(0.5);
-  private static final Pose2d ORIGIN = Pose2d.ZERO;
 
   // The square closes, so whatever pose the estimator reports at the end is the whole of the
   // odometry error. Nothing here needs a ground truth, which is what makes it the same check on
@@ -66,7 +65,10 @@ public class DrivePathCheck implements OpMode {
   private Command drivePath(Robot robot) {
     return Command.noRequirements(
             coroutine -> {
-              robot.poseEstimator.resetPose(ORIGIN);
+              // Seeded at the driver's heading, because a seed is also teleop's heading and the
+              // square is run from wherever the robot was left.
+              var origin = new Pose2d(0, 0, robot.driverHeading());
+              robot.poseEstimator.resetPose(origin);
               // A residual left over from the previous run is indistinguishable from this run's
               // until the run that produced it is over.
               checkLog.log("Complete", false);
@@ -86,7 +88,7 @@ public class DrivePathCheck implements OpMode {
 
               // The odometry-only pose, not the fused one. A vision update would correct the
               // residual away and leave this reporting perfect wheels.
-              var residual = robot.poseEstimator.getOdometryOnlyPose().toPose2d().minus(ORIGIN);
+              var residual = robot.poseEstimator.getOdometryOnlyPose().toPose2d().minus(origin);
               checkLog.log("Residual", residual, Transform2d.struct);
               checkLog.log("ResidualDistance", Meters.of(residual.getTranslation().getNorm()));
               checkLog.log("ResidualRotation", residual.getRotation().getMeasure());
