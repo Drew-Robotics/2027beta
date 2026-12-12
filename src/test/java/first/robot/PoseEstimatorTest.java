@@ -80,7 +80,7 @@ class PoseEstimatorTest {
 
     estimator =
         new PoseEstimator(
-            kinematics, gyroHeading(), modulePositions(), new TelemetryTable(backend));
+            kinematics, gyroHeading(), modulePositions(), Pose2d.ZERO, new TelemetryTable(backend));
   }
 
   @AfterEach

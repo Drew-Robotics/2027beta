@@ -29,6 +29,7 @@ import org.wpilib.framework.OpModeRobot;
 import org.wpilib.hardware.hal.util.HalHandleException;
 import org.wpilib.hardware.power.PowerDistribution;
 import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.trajectory.HolonomicTrajectory;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.system.DataLogManager;
@@ -210,8 +211,8 @@ public class Robot extends OpModeRobot {
             drive.getKinematics(),
             drive.getGyroOrientation(),
             drive.getModulePositions(),
+            new Pose2d(0, 0, FieldConstants.facingAwayFromDriver(FieldConstants.onRed())),
             TelemetryRegistry.getTable("/Drive"));
-    poseEstimator.resetPose(FieldConstants.BOOT_POSE);
 
     // The safe state of the whole robot is one block a reviewer can read, rather than something
     // they have to know idle() would have defaulted to.
@@ -228,6 +229,10 @@ public class Robot extends OpModeRobot {
 
   private Pose2d estimatedPose() {
     return poseEstimator.getEstimatedPose();
+  }
+
+  public Rotation2d driverHeading() {
+    return poseEstimator.driverHeading(FieldConstants.onRed());
   }
 
   // The cache holds every path exactly as it was authored, and both transforms are applied here —

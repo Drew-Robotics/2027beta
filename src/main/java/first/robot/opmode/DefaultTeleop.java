@@ -11,6 +11,6 @@ import org.wpilib.opmode.Teleop;
 @Teleop
 public class DefaultTeleop implements OpMode {
   public DefaultTeleop(Robot robot) {
-    robot.drive.setDefaultCommand(robot.drive.driverControl(robot.driver));
+    robot.drive.setDefaultCommand(robot.drive.driverControl(robot.driver, robot::driverHeading));
   }
 }
