@@ -112,6 +112,30 @@ class DriverHeadingTest {
     assertEquals(0, stickForward(RED).vy, 1e-9);
   }
 
+  // The driver points the robot away from themselves and presses the button, whatever the gyro
+  // has been through.
+  @Test
+  void aBlueRezeroAfterTheGyroHasTurnedMakesTheRobotsFrontForwards() {
+    switchOnFacing(Rotation2d.fromDegrees(40));
+    turnTo(TOWARD_RED_WALL);
+    estimator.rezeroDriverHeading(BLUE);
+    turnTo(Rotation2d.fromDegrees(150));
+
+    assertTrue(stickForward(BLUE).vx < 0, "drove " + stickForward(BLUE) + " after a rezero");
+    assertEquals(0, stickForward(BLUE).vy, 1e-9);
+  }
+
+  @Test
+  void aRedRezeroAfterTheGyroHasTurnedMakesTheRobotsFrontForwards() {
+    switchOnFacing(Rotation2d.fromDegrees(-75));
+    turnTo(TOWARD_BLUE_WALL);
+    estimator.rezeroDriverHeading(RED);
+    turnTo(Rotation2d.fromDegrees(-30));
+
+    assertTrue(stickForward(RED).vx > 0, "drove " + stickForward(RED) + " after a rezero");
+    assertEquals(0, stickForward(RED).vy, 1e-9);
+  }
+
   private void switchOnFacing(Rotation2d heading) {
     headingAtPowerOn = heading;
     trueHeading = heading;

@@ -120,6 +120,11 @@ public final class PoseEstimator {
     return gyroYaw.plus(offset);
   }
 
+  // The driver's word that the robot is facing away from them now.
+  public void rezeroDriverHeading(boolean onRed) {
+    driverHeadingOffset = FieldConstants.facingAwayFromDriver(onRed).minus(gyroYaw);
+  }
+
   public Pose2d getEstimatedPose() {
     return fused.getEstimatedPosition().toPose2d();
   }
