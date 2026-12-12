@@ -14,11 +14,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.internal.UnitTelemetry;
 import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
 import org.wpilib.math.kinematics.SwerveModulePosition;
+import org.wpilib.math.linalg.VecBuilder;
+import org.wpilib.system.Timer;
 import org.wpilib.telemetry.MockTelemetryBackend;
 import org.wpilib.telemetry.TelemetryRegistry;
 import org.wpilib.telemetry.TelemetryTable;
@@ -134,6 +137,28 @@ class DriverHeadingTest {
 
     assertTrue(stickForward(RED).vx > 0, "drove " + stickForward(RED) + " after a rezero");
     assertEquals(0, stickForward(RED).vy, 1e-9);
+  }
+
+  // The estimate is allowed to jump when a camera disagrees with it; the driver's forward is not.
+  @Test
+  void aVisionUpdateLeavesTheDriversHeadingAlone() {
+    switchOnFacing(TOWARD_RED_WALL);
+    estimator.resetPose(new Pose2d(3, 1, TOWARD_RED_WALL));
+    turnTo(TOWARD_RED_WALL);
+    double captured = Timer.getMonotonicTimestamp();
+    turnTo(TOWARD_RED_WALL);
+    var before = estimator.driverHeading(BLUE);
+
+    estimator.visionUpdate(
+        new Pose3d(new Pose2d(3, 1, Rotation2d.fromDegrees(150))),
+        captured,
+        VecBuilder.fill(0.01, 0.01, 0.01, 0.01));
+
+    assertTrue(
+        Math.abs(estimator.getEstimatedPose().getRotation().minus(TOWARD_RED_WALL).getDegrees())
+            > 10,
+        "the estimate ignored the measurement: " + estimator.getEstimatedPose());
+    assertEquals(before.getDegrees(), estimator.driverHeading(BLUE).getDegrees(), 1e-9);
   }
 
   private void switchOnFacing(Rotation2d heading) {
