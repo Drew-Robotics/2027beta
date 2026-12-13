@@ -128,6 +128,10 @@ _Avoid_: arena, perimeter, world edge
 One advance of simulated time, through which the controllers, motors and bodies all move together; several make up one robot loop.
 _Avoid_: tick, physics step, iteration
 
+**Slipping**:
+A simulated wheel whose contact patch is sliding over the carpet, along the wheel or across it, because it was asked for more force than its grip allows.
+_Avoid_: skidding, wheelspin, traction loss
+
 ### Control
 
 **Native units**:
