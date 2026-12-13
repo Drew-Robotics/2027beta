@@ -76,6 +76,15 @@ Per-thread attribution puts effectively all of it on the loop thread
 (`main=626.6MB`); the NetworkTables and DataLog writer threads allocate nothing
 measurable. This is the only change measured here that visibly worsened the tail.
 
+> **Qualified by [#155](https://github.com/Drew-Robotics/2027beta/issues/155)
+> on 2026-12-12.** The 1.05 MB/s row is the `G1_Base` run, and
+> the robot deploys ZGC, which switches compressed oops off
+> (`UseCompressedOops = false {ergonomic}` under `-XX:+UseZGC` on this box).
+> Reference-heavy garbage measured 20–39 % larger under ZGC
+> ([`dyn4j-step-cost-pi.md`](dyn4j-step-cost-pi.md) §3.2), so read 1.05 MB/s as
+> a floor for the deployed rate, not as the rate. The ZGC run's own allocation
+> is not reported here.
+
 ## The transition, not the loop
 
 The 5 ms steady state is uneventful; the cost is **cold code at a transition**,
