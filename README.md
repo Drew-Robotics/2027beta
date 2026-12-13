@@ -20,7 +20,8 @@ Read these before changing code:
 4. Run `./gradlew test` to run tests without hardware.
 5. Run `./gradlew sysidLog` when working on SysId. Its log describes the
    simulation, not the real robot.
-6. Install `uv` only when working on `tools/logtool`, which is not built yet.
+6. Ask an agent `/analyze-match` to read a log. `./gradlew commandLog` writes one
+   to `logs/`.
 
 The project builds against an exact WPILib development build from frcmaven,
 pinned in `build.gradle`. See
