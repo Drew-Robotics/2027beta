@@ -120,6 +120,10 @@ _Avoid_: ground truth, sim pose
 The one physics space every simulated body shares; bodies in different sim worlds cannot touch.
 _Avoid_: arena, field, physics world
 
+**Sub-step**:
+One advance of simulated time, through which the controllers, motors and bodies all move together; several make up one robot loop.
+_Avoid_: tick, physics step, iteration
+
 ### Control
 
 **Native units**:
