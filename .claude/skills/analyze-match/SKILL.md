@@ -9,7 +9,7 @@ The `.wpilog` is the whole record of a run: there is no replay. Answer from it b
 
 1. **Get the log local.** Copy it from the robot if it is not already under `logs/` (see *Where logs live*). Done when the file opens and `DataLogReader` is truthy.
 2. **List every entry**: name, type, metadata, sample count, first and last timestamp. Done when you know which signals *this* log has and how long it runs. A bench log, a sim log and a match log carry different sets.
-3. **Bucket what the question touches** (see *Bucket, then zoom*), then read the raw samples around anything that stands out.
+3. **Bucket what the question touches** (see *Bucket, then zoom*), then read the raw samples around anything that stands out. Done when every bucket whose min or max leaves its mean has been read raw and explained.
 4. **Report** in chat. For each thing you checked, state a finding or the word "clear". A signal the log does not carry is "unavailable", never "clear". Asked nothing specific, cover every heading under *What the signals mean*.
 
 ## Reading the file
@@ -35,7 +35,7 @@ with open(sys.argv[1], "rb") as f:
 - **Signals are written on change.** A constant signal has one sample, and a sample count is a count of changes, not of loops. Hold the last value forward when you need a value at a time. The exceptions keep every write, so a gap in them is a gap in the writing: `Commands/Scheduler`, `Commands/Events/*`, `Robot/BrownedOut`, `Robot/Radio/Connected`, and each module's `DriveFaults`, `SteerFaults` and `SteerStickyWarnings`.
 - **A signal that never ran has no entry at all**, not an empty one. Fewer entries than the code logs is evidence about the run.
 - **Structs** carry their schema in the file under `/.schema/struct:<Name>`. Every geometry type is little-endian doubles all the way down: `Pose2d` is `x, y, radians`; `Pose3d` is `x, y, z` then quaternion `w, x, y, z`; `SwerveModuleVelocity` is `velocity, radians`; `ChassisVelocities` is `vx, vy, omega`. A `struct:Name[]` is those back to back. Read the schema from the log, then `struct.unpack`.
-- **`DS:controlWord`** is the one bitfield, and the only enable signal. Read it as a uint64 (`getInteger() & (2**64 - 1)`): bits 0-55 opmode hash, 56-57 mode (1 autonomous, 2 teleoperated, 3 utility), 58 enabled, 59 e-stop, 60 FMS attached, 61 DS attached.
+- **`DS:controlWord`** is the one bitfield struct, and the only enable signal. Read it as a uint64 (`getInteger() & (2**64 - 1)`): bits 0-55 opmode hash, 56-57 mode (1 autonomous, 2 teleoperated, 3 utility), 58 enabled, 59 e-stop, 60 FMS attached, 61 DS attached.
 - **`/Telemetry/Commands/Scheduler`** is protobuf, with its `FileDescriptorProto` under `/.schema/proto:protobuf_commands.proto`. `Commands/Events/*` answers most ordering questions without decoding it.
 
 ## Bucket, then zoom
@@ -44,10 +44,10 @@ A match is 30,000 loops. Split the run into about 200 time buckets and keep min,
 
 ## Where logs live
 
-- On the robot: `/u/logs` when a USB drive is mounted at `/u`, `/home/systemcore/logs` otherwise. `DataLogManager` probes `/u` again every 5 s and moves a log of at most 10 MB onto the stick mid-run, so check both. Reach the robot as `systemcore@robot.local`; the bench Pi is `systemcore@192.168.1.202`.
+- On the robot: `/u/logs` when a USB drive is mounted at `/u`, `/home/systemcore/logs` otherwise. `DataLogManager` probes `/u` again every 5 s and moves a log of at most 10 MB onto the stick mid-run, so check both. On the bench Pi no stick is mounted and `/home/systemcore/logs` holds its logs. Reach the robot as `systemcore@robot.local`; the bench Pi is `systemcore@192.168.1.202`.
 - In simulation and tests: `logs/` in the working directory. `./gradlew commandLog` writes a scripted match there.
-- CI uploads a failing run's `.wpilog` as a workflow artifact.
-- A Phoenix hoot sits one level down, `<dir>/<timestamp>/<name>.hoot`, and uses the same `/u` rule. REVLib writes `/home/systemcore/logsREV_*.revlog` beside the directory, and every one measured was empty. Neither is readable here.
+- The gated workflow uploads a failing run's `.wpilog` as an artifact, and the bench workflow uploads `sim-hitl`'s.
+- A Phoenix hoot sits one level down, `<dir>/<timestamp>/<name>.hoot`. Phoenix probes `/u` once at startup, so a stick inserted mid-run takes the WPILOG and leaves the hoot behind. REVLib writes `/home/systemcore/logsREV_*.revlog` beside the directory, and every one measured was empty. Neither is readable here.
 
 **Copy logs off promptly; the robot deletes them.** At startup `DataLogManager` deletes every `WPILIB_TBD_*.wpilog`, and below 200 MB free it deletes non-match logs oldest first until 200 MB is free or 10 files remain. Match logs are kept.
 
@@ -55,7 +55,7 @@ A match is 30,000 loops. Split the run into about 200 time buckets and keep min,
 
 **A log with no Driver Station stops after about 10 s** and looks complete. The last timestamp from step 2 is what shows it.
 
-**`console` and `messages` carry no records on the robot** (measured 2026-09 on the bench Pi, in four logs including Driver-Station-attached ones). The console file `DataLogManager` tails does not exist on SystemCore, and REVLib's status text goes the same way. Stack traces and startup text are in `ssh systemcore@robot.local journalctl -u robot`, on the device only. Check the record count before quoting either entry.
+**`console` and `messages` carry no records on SystemCore** (measured 2026-09 on the bench Pi, in four logs including Driver-Station-attached ones). The console file `DataLogManager` tails does not exist on SystemCore, and REVLib's status text goes the same way. Stack traces and startup text are in `ssh systemcore@robot.local journalctl -u robot`, on the device only. Check the record count before quoting either entry.
 
 ## What the signals mean
 
@@ -66,7 +66,7 @@ Paths are the file's, with the `/Telemetry` root our backend adds. The `DS:*` en
 - `/Telemetry/Robot/BatteryVoltage`, `BrownedOut`, `Can/Bus0/*`, `CpuTemp`, `SysActive`, `CommsDisableCount`, `Rail3V3/*`, `Pdh/*`: each is logged only where the platform's HAL implements it. What the platform could not source is named by a `hal-unimplemented` alert, with the signal names in `Texts`.
 - `/Telemetry/Robot/Alerts/{Ids,Texts,Levels,StartTimes}`: the active alert set as parallel arrays, `Ids` as `group/id`, written when the set changes. `Alerts/Uptime` changes on every 4 Hz poll and shows the poll was alive.
 - `/Telemetry/Robot/Radio/{Connected,Status}`.
-- `/Telemetry/Drive/Modules/<Corner>/`: `DriveFaults`, `SteerFaults` and `SteerStickyWarnings` are raw SPARK bitfields; `DriveCurrent`, `SteerCurrent`, `DriveTemp`, `SteerTemp`; `SteerSeeds` counts reseeds of the steer encoder from the absolute sensor, and is the only record that a SPARK reset.
+- `/Telemetry/Drive/Modules/<Corner>/`: `DriveFaults`, `SteerFaults` and `SteerStickyWarnings` are the `rawBits` of REVLib's `Faults` and `Warnings`, so nonzero is the finding and those classes name the bits; `DriveCurrent`, `SteerCurrent`, `DriveTemp`, `SteerTemp`; `SteerSeeds` counts reseeds of the steer encoder from the absolute sensor, and is the only record that a SPARK reset.
 
 **Did it go where we told it?**
 - `/Telemetry/Drive/Following/{AlongTrackError,CrossTrackError,HeadingError}` while a path runs, with `Setpoint` and `TimedOut`.

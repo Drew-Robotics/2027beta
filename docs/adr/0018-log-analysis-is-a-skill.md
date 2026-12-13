@@ -12,5 +12,3 @@ We have no replay, so the WPILOG is an agent's whole view of a run. The agent re
 ## Consequences
 
 Renaming a signal is a breaking change to the skill: grep `.claude/skills/analyze-match/` when renaming one, because a stale path there reads as a signal that was never logged.
-
-The vendored reader differs from upstream in one line beyond the removals: `getIntegerArray()` reads 8-byte integers explicitly, where upstream's `array("l")` is 4 bytes on Windows.
