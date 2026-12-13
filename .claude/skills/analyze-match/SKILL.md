@@ -88,3 +88,5 @@ Paths are the file's, with the `/Telemetry` root our backend adds. The `DS:*` en
 ## SysId logs
 
 A characterisation log is a WPILOG, but fitting gains from its raw columns gives plausible, wrong numbers: the analyser trims the quasistatic data before break-away, trims the dynamic data at both ends, and differentiates velocity itself. Reproduce those steps or say you did not.
+
+The wheel-radius run is separate and needs no fit: `/Telemetry/Drive/Characterisation/{WheelRadiusYaw,WheelRadiusRoll,EffectiveWheelRadius,WheelRadiusComplete}` are written only while `measureWheelRadius` runs, and `EffectiveWheelRadius` is the answer only once `WheelRadiusComplete` is true.
