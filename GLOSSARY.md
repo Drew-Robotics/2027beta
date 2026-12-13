@@ -120,6 +120,10 @@ _Avoid_: ground truth, sim pose
 The one physics space every simulated body shares; bodies in different sim worlds cannot touch.
 _Avoid_: arena, field, physics world
 
+**Field boundary**:
+The walls a simulated robot cannot drive through. Not the edge of the **sim world**, which has none: a robot placed outside the walls is still in it.
+_Avoid_: arena, perimeter, world edge
+
 **Sub-step**:
 One advance of simulated time, through which the controllers, motors and bodies all move together; several make up one robot loop.
 _Avoid_: tick, physics step, iteration
