@@ -10,4 +10,4 @@ Every signal reaches the WPILOG through our own `DataLogTelemetryBackend`, fanne
 
 ## Consequences
 
-Anything not routed through telemetry never reaches the file, except the `DS:*` entries and `console`.
+Anything not routed through telemetry never reaches the file, except the `DS:*` entries and `systemTime`. `DataLogManager` also declares `console` and `messages`, and on SystemCore neither receives a record.

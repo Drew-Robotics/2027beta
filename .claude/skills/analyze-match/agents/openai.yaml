@@ -1,0 +1,5 @@
+interface:
+  display_name: "Analyze match"
+  short_description: "Answer questions from a robot WPILOG"
+policy:
+  allow_implicit_invocation: true

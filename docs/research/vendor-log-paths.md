@@ -453,8 +453,8 @@ StatusLoggerDriver_read::'lambda'…>`). The thresholds were not read out —
 `logtool` reads WPILOG only, and converting one needs AdvantageScope or the npm
 package `@rev-robotics/revlog-converter` — a Node toolchain in a repo whose only
 tool is Python `uv run`. That is ADR 0009's second limitation
-(`docs/adr/0009-characterisation-and-tuning.md:513-517`) and ADR 0014's contract
-boundary; nothing found here changes it. **[decided]**
+(`docs/adr/0009-characterisation-and-tuning.md:513-517`) and the contract boundary of ADR 0014
+(since deleted); nothing found here changes it. **[decided]**
 
 **REV documents none of this.** `docs.revrobotics.com` returns 404 for a
 status-logger page, and its own `llms-full.txt` aggregate contains no
@@ -665,8 +665,8 @@ Four robot-written WPILOGs, parsed record by record:
 **[executed]** The `console` entry is *declared* in all four — `DataLogManager`
 starts it unconditionally — and never receives a record. Two of the four are
 Driver-Station-attached runs. Nothing REVLib emits lands in the WPILOG, and
-ADR 0014's **"The console is in the log"**, tagged `[source]`, does not hold on
-this platform.
+the claim in ADR 0014 (since deleted) that **"The console is in the log"**, tagged
+`[source]`, does not hold on this platform.
 
 ### 8.7 What §7's open questions look like from here
 
@@ -754,7 +754,7 @@ file, §4.6 console and logs),
 `docs/adr/0004-config-as-code.md` (keeping hoot logging on),
 `docs/adr/0007-can-topology-and-frames.md:280-289`,
 `docs/adr/0009-characterisation-and-tuning.md:499-535`,
-`docs/adr/0014-ai-log-analysis-contract.md`,
+`docs/adr/0014-ai-log-analysis-contract.md` (deleted; read it at `f5bdceb`),
 `docs/adr/0015-binding-revlibs-native.md` (deleted; read it at `97a830d`),
 `vendordeps/REVLib.json`, `vendordeps/Phoenix6-26.70.0-alpha-2.json`,
 `src/test/java/first/robot/mechanisms/SwerveModuleTest.java`, and the working
