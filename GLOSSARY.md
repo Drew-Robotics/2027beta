@@ -116,6 +116,10 @@ _Avoid_: filter, rejection
 Where the simulation says the robot actually is, plotted against the odometry pose to make drift visible.
 _Avoid_: ground truth, sim pose
 
+**Sim world**:
+The one physics space every simulated body shares; bodies in different sim worlds cannot touch.
+_Avoid_: arena, field, physics world
+
 ### Control
 
 **Native units**:
