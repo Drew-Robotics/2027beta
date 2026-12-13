@@ -136,4 +136,6 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See
 - `docs/agents/` — how the agent skills use the tracker, labels and docs.
 - `docs/bench-runner.md` — the box the bench workflow runs on.
 - `docs/commands-v3-house-style.md` — command style.
+- `docs/log-bucket.md` — the R2 bucket robot logs upload to, and where its
+  tokens live.
 - `docs/research/` — sources and measurements.
