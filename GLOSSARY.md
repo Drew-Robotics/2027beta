@@ -132,6 +132,10 @@ _Avoid_: tick, physics step, iteration
 A simulated wheel whose contact patch is sliding over the carpet, along the wheel or across it, because it was asked for more force than its grip allows.
 _Avoid_: skidding, wheelspin, traction loss
 
+**Rolling resistance**:
+The constant effort a simulated drive wheel needs before it turns at all, standing in for both the tyre on the carpet and the friction in the gearbox.
+_Avoid_: drag, damping, rolling friction
+
 ### Control
 
 **Native units**:
