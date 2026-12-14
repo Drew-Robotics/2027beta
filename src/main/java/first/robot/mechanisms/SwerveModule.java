@@ -333,13 +333,12 @@ final class SwerveModule {
     return acceleration.acceleration * acceleration.angle.minus(wheel).getCos();
   }
 
-  // The share of the free speed the driver asked for, spent as the same share of the rail. It is
-  // the free-speed relationship inverted, which is what makes a stick position mean a wheel speed
-  // without a loop measuring anything.
+  // The closed loop's feedforward with no loop around it. Without kS, rolling resistance takes a
+  // fixed speed off every stick position and the first stretch of stick moves nothing.
   static double openLoopVolts(double velocity) {
-    return DriveConstants.NOMINAL_VOLTAGE.in(Volts)
-        * velocity
-        / DriveConstants.MAX_VELOCITY.in(MetersPerSecond);
+    var gains = DriveConstants.gains().drive();
+    double rail = DriveConstants.NOMINAL_VOLTAGE.in(Volts);
+    return Math.clamp(gains.kS() * Math.signum(velocity) + gains.kV() * velocity, -rail, rail);
   }
 
   void stop() {
