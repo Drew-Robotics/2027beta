@@ -263,14 +263,25 @@ public class Robot extends OpModeRobot {
     }
   }
 
+  // Construction succeeds with no hub on the bus, so only a read tells. The constructor has
+  // already waited for the hub's first frames, and a hub that answers is powered, so 0 V means
+  // the read failed.
   private static PowerDistribution openPdh() {
+    PowerDistribution pdh;
     try {
-      return new PowerDistribution(Constants.CAN_BUS);
+      pdh = new PowerDistribution(Constants.CAN_BUS);
     } catch (RuntimeException e) {
       new Alert("power-distribution", "No power distribution hub: " + e.getMessage(), Level.LOW)
           .set(true);
       return null;
     }
+    if (pdh.getVoltage() > 0) {
+      return pdh;
+    }
+    pdh.close();
+    new Alert("power-distribution", "No power distribution hub answered at startup", Level.LOW)
+        .set(true);
+    return null;
   }
 
   @Override
