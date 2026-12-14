@@ -13,6 +13,7 @@ import static org.wpilib.units.Units.Kilograms;
 import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.MetersPerSecond;
 import static org.wpilib.units.Units.Milliseconds;
+import static org.wpilib.units.Units.NewtonMeters;
 import static org.wpilib.units.Units.Pounds;
 import static org.wpilib.units.Units.Radians;
 import static org.wpilib.units.Units.RadiansPerSecond;
@@ -24,6 +25,7 @@ import static org.wpilib.units.Units.Seconds;
 import static org.wpilib.units.Units.Volts;
 
 import first.robot.sim.SwerveSimConfig;
+import java.util.Optional;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
@@ -42,6 +44,7 @@ import org.wpilib.units.measure.LinearVelocity;
 import org.wpilib.units.measure.Mass;
 import org.wpilib.units.measure.MomentOfInertia;
 import org.wpilib.units.measure.Time;
+import org.wpilib.units.measure.Torque;
 import org.wpilib.units.measure.Velocity;
 import org.wpilib.units.measure.Voltage;
 
@@ -102,8 +105,38 @@ public final class DriveConstants {
   // Competition weight with bumpers and battery.
   public static final Mass ROBOT_MASS = Pounds.of(125);
 
-  // Everything the steer motor turns, about the module's steering axis. Nobody has weighed it.
+  // The module about its steering axis, without the motor's rotor. Nobody has weighed it.
   public static final MomentOfInertia STEER_INERTIA = KilogramSquareMeters.of(0.004);
+
+  // NEO-class; REV publishes no figure for the Vortex.
+  public static final MomentOfInertia VORTEX_ROTOR_INERTIA = KilogramSquareMeters.of(0.00007);
+  public static final Mass WHEEL_MASS = Kilograms.of(0.3);
+
+  // Everything the drive motor turns, at the wheel: the rotor through the reduction and the wheel
+  // as a solid disc. The robot's own mass is not in it.
+  public static final MomentOfInertia DRIVE_INERTIA =
+      VORTEX_ROTOR_INERTIA
+          .times(DRIVE_REDUCTION * DRIVE_REDUCTION)
+          .plus(
+              KilogramSquareMeters.of(
+                  0.5 * WHEEL_MASS.in(Kilograms) * Math.pow(WHEEL_RADIUS.in(Meters), 2)));
+
+  // About the vertical axis through the chassis centre.
+  public static final MomentOfInertia ROBOT_INERTIA = KilogramSquareMeters.of(5.5);
+
+  // Tyre on carpet, from a ramp test of this wheel (docs/research/wheel-cof.md). Static and
+  // straight; used for sliding and sideways as well.
+  public static final double WHEEL_FRICTION = 2.255;
+
+  // A constant torque against each drive wheel's rotation, there to give kS something to
+  // overcome. Seeded from a rolling coefficient, not from a kS.
+  public static final Torque DRIVE_ROLLING_RESISTANCE = NewtonMeters.of(0.21);
+  // The same, against each module's steering.
+  public static final Torque STEER_FRICTION = NewtonMeters.of(3);
+
+  // Outside the bumpers.
+  public static final Distance BUMPER_LENGTH = Meters.of(0.85);
+  public static final Distance BUMPER_WIDTH = Meters.of(0.85);
 
   // alpha-7 removed conversion factors from the SPARK outright, so every factor below is applied
   // in Java: the device reports motor rotations, RPM and volts, and nothing else.
@@ -192,10 +225,36 @@ public final class DriveConstants {
   // not exist. Roughly a degree a minute, which is the order a Pigeon2 drifts at.
   public static final AngularVelocity GYRO_SIM_DRIFT = DegreesPerSecond.of(1.0 / 60);
 
-  // Volts per metre per second squared at the wheel, handed to the SPARK as arbFeedforward beside
-  // the velocity setpoint. Zero until SysId's dynamic test produces one, which leaves the term
-  // present and inert rather than absent.
-  public static final double DRIVE_KA = 0.0;
+  // Volts through the winding per newton at the tread, from the motor's nameplate. On a robot it
+  // is SysId's kA over the mass one wheel accelerates: a quarter of the robot plus
+  // DRIVE_REFLECTED_MASS.
+  public static final double DRIVE_VOLTS_PER_NEWTON =
+      DCMotor.getNeoVortex(1).R
+          * WHEEL_RADIUS.in(Meters)
+          / (DCMotor.getNeoVortex(1).Kt * DRIVE_REDUCTION);
+
+  // What the drive motor also has to spin up, as a mass at the tread. The planner's wheel force
+  // is what reaches the carpet and leaves this out.
+  public static final Mass DRIVE_REFLECTED_MASS =
+      Kilograms.of(DRIVE_INERTIA.in(KilogramSquareMeters) / Math.pow(WHEEL_RADIUS.in(Meters), 2));
+
+  // The drive feedforward while following a path, handed to the SPARK as arbFeedforward beside
+  // the velocity setpoint: the force the planner asked of this wheel along its rolling direction,
+  // and the wheel's own acceleration along it.
+  public static double driveFeedforwardVolts(
+      double forceAlongNewtons, double accelerationAlongMetersPerSecondSquared) {
+    return DRIVE_VOLTS_PER_NEWTON
+        * (forceAlongNewtons
+            + DRIVE_REFLECTED_MASS.in(Kilograms) * accelerationAlongMetersPerSecondSquared);
+  }
+
+  // A path planned at the current limit has nothing in reserve to catch up with, so a module
+  // that has to swing round as the path starts costs tracking for the whole first second. The
+  // follower points the modules along the path's first motion and waits this long, at most, for
+  // them to get within the tolerance. Both are guesses.
+  public static final Time START_ALIGNMENT_LOOK_AHEAD = Seconds.of(0.05);
+  public static final Angle START_ALIGNMENT_TOLERANCE = Degrees.of(5);
+  public static final Time START_ALIGNMENT_TIMEOUT = Seconds.of(0.5);
 
   // The module the analyser's columns come from, indexed in corner order: front left, front right,
   // back left, back right. All four are driven and this one is logged — a gain measured off one
@@ -298,12 +357,13 @@ public final class DriveConstants {
   // in simulation fits the model it was given back to itself, so a gain fitted there describes the
   // model and never the robot.
   //
-  // What separates them from REAL_GAINS is the friction the plant does not have: no stiction to
-  // break, so both kS terms are zero, and nothing to damp, so steer needs no kD. The feedback
-  // gains themselves match, because the loop model reads them in the same units the device does.
+  // Drive kS sits just under the model's rolling resistance, which is 0.134 V at the motor. Steer
+  // kP is twelve times REAL_GAINS': at 3 a module trails a spinning setpoint by up to 49 degrees
+  // and the robot veers off the stick while it turns, and at 12 the lag still costs a spinning
+  // path 6 to 10 cm.
   public static final ModuleGains SIM_GAINS =
       new ModuleGains(
-          new DriveMotorGains(0.05, 0.0, NAMEPLATE_KV), new SteerMotorGains(3.0, 0.0, 0.0, 0.0));
+          new DriveMotorGains(0.05, 0.13, NAMEPLATE_KV), new SteerMotorGains(36.0, 0.0, 0.0, 0.0));
 
   // driveInverted flips the drive motor on the SPARK, so a positive setpoint and a positive count
   // both mean the wheel rolling forward whichever way round the motor is mounted.
@@ -363,12 +423,10 @@ public final class DriveConstants {
     return RobotBase.isSimulation() ? SIM_GAINS : REAL_GAINS;
   }
 
+  // Free space. Drive asks for the walls.
   public static SwerveSimConfig simConfig() {
-    // A quarter of the robot's mass reflected onto the wheel, not the wheel's own inertia: the
-    // drive axis has to accelerate the robot.
-    var driveInertia =
-        KilogramSquareMeters.of(
-            ROBOT_MASS.in(Kilograms) / 4 * Math.pow(WHEEL_RADIUS.in(Meters), 2));
+    var steerInertia =
+        VORTEX_ROTOR_INERTIA.times(STEER_REDUCTION * STEER_REDUCTION).plus(STEER_INERTIA);
 
     return new SwerveSimConfig(
         DRIVE.frontLeft().location(),
@@ -377,9 +435,26 @@ public final class DriveConstants {
         DRIVE.backRight().location(),
         WHEEL_RADIUS,
         new SwerveSimConfig.Axis(
-            DCMotor.getNeoVortex(1), DRIVE_REDUCTION, driveInertia, DRIVE_CURRENT_LIMIT),
+            DCMotor.getNeoVortex(1),
+            DRIVE_REDUCTION,
+            DRIVE_INERTIA,
+            DRIVE_CURRENT_LIMIT,
+            DRIVE_ROLLING_RESISTANCE),
         new SwerveSimConfig.Axis(
-            DCMotor.getNeoVortex(1), STEER_REDUCTION, STEER_INERTIA, STEER_CURRENT_LIMIT));
+            DCMotor.getNeoVortex(1),
+            STEER_REDUCTION,
+            steerInertia,
+            STEER_CURRENT_LIMIT,
+            STEER_FRICTION),
+        ROBOT_MASS,
+        ROBOT_INERTIA,
+        WHEEL_FRICTION,
+        Optional.empty());
+  }
+
+  public static SwerveSimConfig.Boundary fieldBoundary() {
+    return new SwerveSimConfig.Boundary(
+        FieldConstants.FIELD_LENGTH, FieldConstants.FIELD_WIDTH, BUMPER_LENGTH, BUMPER_WIDTH);
   }
 
   private DriveConstants() {}

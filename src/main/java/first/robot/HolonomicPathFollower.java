@@ -79,6 +79,11 @@ public final class HolonomicPathFollower implements PathFollower {
     return setpoint.acceleration;
   }
 
+  // Read after nextFieldRelativeVelocities() in the same iteration.
+  public double setpointSeconds() {
+    return setpoint.time;
+  }
+
   // Not time alone: a robot pinned against a defender runs the clock out where it is standing, and
   // a follower that reports done there hands the next command a robot a metre from where it thinks.
   @Override

@@ -15,6 +15,8 @@ import java.nio.file.Path;
 import java.util.NoSuchElementException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
 
 class TrajectoryLoaderTest {
   private static final double EPSILON = 1e-9;
@@ -50,7 +52,8 @@ class TrajectoryLoaderTest {
 
   @Test
   void theFlatSampleShapeBecomesTheNestedOne(@TempDir Path deploy) throws IOException {
-    var trajectory = loaderOver(deploy, "Path", file(3, "Swerve", SAMPLES)).get("Path");
+    var trajectory =
+        loaderOver(deploy, "Path", file(3, "Swerve", SAMPLES)).get("Path").trajectory();
 
     assertEquals(2, trajectory.getSamples().size());
     assertEquals(2.0, trajectory.duration(), EPSILON);
@@ -130,7 +133,8 @@ class TrajectoryLoaderTest {
   // here: x and y count back from the half-field, the heading turns, and both vectors turn with it.
   @Test
   void theChoreoFrameBecomesWpilibsFieldFrame(@TempDir Path deploy) throws IOException {
-    var sample = loaderOver(deploy, "Path", file(3, "Swerve", SAMPLES)).get("Path").start();
+    var sample =
+        loaderOver(deploy, "Path", file(3, "Swerve", SAMPLES)).get("Path").trajectory().start();
 
     assertEquals(16.541 / 2 - 1.0, sample.pose.getX(), EPSILON);
     assertEquals(8.0692 / 2 - 2.0, sample.pose.getY(), EPSILON);
@@ -143,13 +147,41 @@ class TrajectoryLoaderTest {
     assertEquals(0.75, sample.acceleration.alpha, EPSILON);
   }
 
+  // Choreo writes each wheel's force in its own field frame and its own wheel order: front left,
+  // back left, back right, front right. The follower wants it along the robot, in corner order.
+  @Test
+  void theWheelForcesBecomeRobotRelativeInCornerOrder(@TempDir Path deploy) throws IOException {
+    var forces = loaderOver(deploy, "Path", file(3, "Swerve", SAMPLES)).get("Path").forces();
+
+    var toRobot = new Rotation2d(-0.5);
+    var frontLeft = new Translation2d(1, 5).rotateBy(toRobot);
+    var frontRight = new Translation2d(4, 8).rotateBy(toRobot);
+    var backLeft = new Translation2d(2, 6).rotateBy(toRobot);
+    assertEquals(frontLeft.getX(), forces.at(0, 0).getX(), EPSILON);
+    assertEquals(frontLeft.getY(), forces.at(0, 0).getY(), EPSILON);
+    assertEquals(frontRight.getX(), forces.at(0, 1).getX(), EPSILON);
+    assertEquals(backLeft.getY(), forces.at(0, 2).getY(), EPSILON);
+    // Halfway to a sample that asks for nothing.
+    assertEquals(frontLeft.getX() / 2, forces.at(1, 0).getX(), EPSILON);
+  }
+
+  @Test
+  void aTrajectoryWithoutWheelForcesIsRejected(@TempDir Path deploy) {
+    var withoutForces = SAMPLES.replace("\"fx\": [1, 2, 3, 4], ", "");
+    var thrown =
+        assertThrows(
+            IllegalStateException.class,
+            () -> loaderOver(deploy, "Path", file(3, "Swerve", withoutForces)));
+    assertTrue(thrown.getMessage().contains("wheel forces"), thrown.getMessage());
+  }
+
   // Every committed path is drawn for blue, so every one starts on the blue half, which is +X.
   @Test
   void aCommittedPathStartsOnTheBlueHalfOfTheField() {
     var loader = new TrajectoryLoader(Path.of("src", "main", "deploy"));
 
     for (var name : new String[] {"StraightAhead", "SweepLeft"}) {
-      var start = loader.get(name).start().pose;
+      var start = loader.get(name).trajectory().start().pose;
       assertTrue(start.getX() > 0, () -> name + " starts at x " + start.getX());
     }
   }
@@ -161,8 +193,8 @@ class TrajectoryLoaderTest {
   void aCommittedPathIsStillOnTheFieldAfterTheAllianceFlip() {
     var loader = new TrajectoryLoader(Path.of("src", "main", "deploy"));
 
-    for (var name : new String[] {"StraightAhead", "SweepLeft"}) {
-      for (var sample : FieldConstants.flip(loader.get(name)).getSamples()) {
+    for (var name : new String[] {"StraightAhead", "SweepLeft", "FigureEight"}) {
+      for (var sample : FieldConstants.flip(loader.get(name).trajectory()).getSamples()) {
         assertTrue(
             Math.abs(sample.pose.getX()) <= 16.541 / 2,
             () -> name + " flips to x " + sample.pose.getX());
@@ -177,8 +209,8 @@ class TrajectoryLoaderTest {
   void everyCommittedTrajectoryLoads() {
     var loader = new TrajectoryLoader(Path.of("src", "main", "deploy"));
 
-    for (var name : new String[] {"StraightAhead", "SweepLeft"}) {
-      var trajectory = loader.get(name);
+    for (var name : new String[] {"StraightAhead", "SweepLeft", "FigureEight"}) {
+      var trajectory = loader.get(name).trajectory();
       assertTrue(trajectory.duration() > 0, name);
       assertEquals(0.0, trajectory.start().time, EPSILON, name);
     }

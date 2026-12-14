@@ -16,7 +16,9 @@ import first.robot.Constants;
 import first.robot.DriveConstants;
 import first.robot.FieldConstants;
 import first.robot.HolonomicPathFollower;
+import first.robot.PlannedPath;
 import first.robot.TrajectoryLoader;
+import first.robot.WheelForces;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SimModuleState;
 import first.robot.sim.SwerveDriveSim;
@@ -24,9 +26,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.internal.UnitTelemetry;
+import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
-import org.wpilib.math.trajectory.HolonomicTrajectory;
 import org.wpilib.system.Filesystem;
 import org.wpilib.telemetry.MockTelemetryBackend;
 import org.wpilib.telemetry.TelemetryRegistry;
@@ -86,81 +88,122 @@ class PathFollowingTest {
   // number measures only what it claims to.
   @Test
   void aStraightPathIsDrivenWithinAWheelsWidthOfItself() {
-    drive("StraightAhead", Meters.of(0.05), Degrees.of(1), Seconds.of(1.5));
+    drive("StraightAhead", Meters.of(0.08), Degrees.of(1), Seconds.of(1.5));
   }
 
   // Heading and translation change together, which is where a robot-relative follower and a dropped
-  // centripetal term both show up. Both thresholds are loose because the drive lags its velocity
-  // setpoint by a plant time constant with no acceleration feedforward to cancel it, and on a curve
-  // that lag is read as cross-track and as heading. They tighten when characterisation produces a
-  // kA.
+  // centripetal term both show up.
   @Test
   void aPathThatTurnsWhileItTranslatesIsDrivenTheSameWay() {
-    drive("SweepLeft", Meters.of(0.8), Degrees.of(40), Seconds.of(2));
+    drive("SweepLeft", Meters.of(0.05), Degrees.of(2), Seconds.of(2));
   }
 
   // The same manoeuvre reflected, which a symmetric drive base tracks exactly as well — so the
-  // numbers are the drawn path's. A mirror that carried omega through unmirrored would drive with
-  // the drawn path's turn against the reflected path's heading, and it is the heading bound rather
-  // than the cross-track one that says so.
+  // numbers are the drawn path's. A mirror that carried omega or the wheel forces through
+  // unmirrored would drive with the drawn path's turn against the reflected path's heading.
   @Test
   void theMirrorOfThatPathIsDrivenTheSameWay() {
     drive(
         FieldConstants.mirror(load("SweepLeft")),
         "SweepLeft mirrored",
-        Meters.of(0.8),
-        Degrees.of(40),
+        Meters.of(0.05),
+        Degrees.of(2),
         Seconds.of(2));
   }
 
-  private void drive(String pathName, Distance maxCrossTrack, Angle maxHeadingError, Time margin) {
-    drive(load(pathName), pathName, maxCrossTrack, maxHeadingError, margin);
+  // Three full turns through a figure eight, planned at the current limit: what one kA for every
+  // wheel cannot follow, and the planner's own wheel forces can.
+  @Test
+  void aFigureEightThatSpinsThroughoutIsDrivenTheSameWay() {
+    drive("FigureEight", Meters.of(0.08), Degrees.of(5), Seconds.of(2));
+  }
+
+  private void drive(String pathName, Distance maxTrackError, Angle maxHeadingError, Time margin) {
+    drive(load(pathName), pathName, maxTrackError, maxHeadingError, margin);
   }
 
   private void drive(
-      HolonomicTrajectory trajectory,
+      PlannedPath path,
       String pathName,
-      Distance maxCrossTrack,
+      Distance maxTrackError,
       Angle maxHeadingError,
       Time margin) {
+    var trajectory = path.trajectory();
     physics.resetPose(trajectory.start().pose);
+    align(Drive.startAngles(kinematics, path));
 
+    double started = now;
     var follower =
         new HolonomicPathFollower(
             trajectory, physics::truePose, () -> now, DriveConstants.PATH_FOLLOWER, log);
 
+    double worstAlongTrack = 0;
     double worstCrossTrack = 0;
     double worstHeadingError = 0;
-    double deadline = trajectory.duration() + margin.in(Seconds);
+    double deadline = started + trajectory.duration() + margin.in(Seconds);
     while (!follower.isFinished() && now < deadline) {
-      step(follower);
+      step(follower, path.forces());
       now += LOOP;
-      worstCrossTrack =
-          Math.max(
-              worstCrossTrack, Math.abs(backend.getLastValue("/CrossTrackError", Double.class)));
-      worstHeadingError =
-          Math.max(
-              worstHeadingError, Math.abs(backend.getLastValue("/HeadingError", Double.class)));
+      worstAlongTrack = Math.max(worstAlongTrack, Math.abs(last("/AlongTrackError")));
+      worstCrossTrack = Math.max(worstCrossTrack, Math.abs(last("/CrossTrackError")));
+      worstHeadingError = Math.max(worstHeadingError, Math.abs(last("/HeadingError")));
     }
 
     assertTrue(
         follower.isFinished(),
         pathName + " was still not done " + now + " s in, against a deadline of " + deadline);
     assertTrue(
-        worstCrossTrack <= maxCrossTrack.in(Meters),
+        worstAlongTrack <= maxTrackError.in(Meters),
+        pathName + " ran " + worstAlongTrack + " m behind or ahead of the path at its worst");
+    assertTrue(
+        worstCrossTrack <= maxTrackError.in(Meters),
         pathName + " ran " + worstCrossTrack + " m off the path at its worst");
     assertTrue(
         worstHeadingError <= maxHeadingError.in(Radians),
         pathName + " ran " + worstHeadingError + " rad off the path's heading at its worst");
   }
 
+  private double last(String name) {
+    return backend.getLastValue(name, Double.class);
+  }
+
+  // What Drive does before a path's clock starts: the modules are pointed along its first motion,
+  // with the wheels held still.
+  private void align(Rotation2d[] angles) {
+    double deadline = now + DriveConstants.START_ALIGNMENT_TIMEOUT.in(Seconds);
+    while (!aligned(angles) && now < deadline) {
+      var state = physics.moduleStates();
+      for (int i = 0; i < MODULES; i++) {
+        var target = new SwerveModuleVelocity(0, angles[i]).optimize(state[i].azimuth());
+        driveLoops[i].setSetpoint(0);
+        steerLoops[i].setSetpoint(
+            DriveConstants.steerSetpoint(
+                DriveConstants.steerMotorRotations(state[i].azimuthRotations()), target.angle));
+      }
+      runLoops(new double[MODULES]);
+      now += LOOP;
+    }
+  }
+
+  private boolean aligned(Rotation2d[] angles) {
+    var state = physics.moduleStates();
+    for (int i = 0; i < MODULES; i++) {
+      if (Math.abs(Drive.alignmentError(angles[i], state[i].azimuth()))
+          > DriveConstants.START_ALIGNMENT_TOLERANCE.in(Degrees)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   // Everything Drive does between a follower and the plant, with the SPARK-side loops modelled at
   // their own rate rather than at the robot's.
-  private void step(HolonomicPathFollower follower) {
+  private void step(HolonomicPathFollower follower, WheelForces forces) {
     var heading = physics.truePose().getRotation();
     var field = follower.nextFieldRelativeVelocities();
     var robotRelative = field.toRobotRelative(heading);
     var accelerations = follower.currentAcceleration().toRobotRelative(heading);
+    double seconds = follower.setpointSeconds();
 
     var targets =
         SwerveDriveKinematics.desaturateWheelVelocities(
@@ -172,20 +215,25 @@ class PathFollowingTest {
         kinematics.toSwerveModuleAccelerations(accelerations, robotRelative.omega);
 
     var state = physics.moduleStates();
-    var desired = new SwerveModuleVelocity[MODULES];
     var feedforward = new double[MODULES];
     for (int i = 0; i < MODULES; i++) {
       var azimuth = state[i].azimuth();
-      desired[i] = targets[i].optimize(azimuth).cosineScale(azimuth);
+      var desired = targets[i].optimize(azimuth).cosineScale(azimuth);
+      var force = forces.at(seconds, i);
       feedforward[i] =
-          DriveConstants.DRIVE_KA
-              * SwerveModule.accelerationAlong(moduleAccelerations[i], desired[i].angle);
-      driveLoops[i].setSetpoint(desired[i].velocity / DriveConstants.DRIVE_VELOCITY_FACTOR);
+          DriveConstants.driveFeedforwardVolts(
+              force.getX() * desired.angle.getCos() + force.getY() * desired.angle.getSin(),
+              SwerveModule.accelerationAlong(moduleAccelerations[i], desired.angle));
+      driveLoops[i].setSetpoint(desired.velocity / DriveConstants.DRIVE_VELOCITY_FACTOR);
       steerLoops[i].setSetpoint(
           DriveConstants.steerSetpoint(
-              DriveConstants.steerMotorRotations(state[i].azimuthRotations()), desired[i].angle));
+              DriveConstants.steerMotorRotations(state[i].azimuthRotations()), desired.angle));
     }
+    runLoops(feedforward);
+  }
 
+  private void runLoops(double[] feedforward) {
+    var state = physics.moduleStates();
     var driveVolts = new double[MODULES];
     var steerVolts = new double[MODULES];
     for (int substep = 0; substep < SUB_STEPS; substep++) {
@@ -201,7 +249,7 @@ class PathFollowingTest {
     }
   }
 
-  private static HolonomicTrajectory load(String pathName) {
+  private static PlannedPath load(String pathName) {
     return new TrajectoryLoader(Filesystem.getDeployDirectory().toPath()).get(pathName);
   }
 

@@ -13,7 +13,7 @@ a snapshot that may have moved.
 
 What this document backs: the `.traj` v3 → `HolonomicSample` mapping in `TrajectoryLoader`, the
 Choreo field dimensions in `FieldConstants`, and the choice of our own follower over ChoreoLib or
-PathPlanner (ADR 0011). Git has the longer 2026-08 version, including the ChoreoLib API walk-through
+PathPlanner (ADR 0011). Section 8 backs generating paths with our Choreo fork (ADR 0019). Git has the longer 2026-08 version, including the ChoreoLib API walk-through
 and the auto-selection survey that ADR 0001 settled.
 
 ---
@@ -203,6 +203,83 @@ and a trajectory-cache clear in `AutoFactory.newRoutine` under simulation; nothi
 What we give up by not using PathPlanner: on-the-fly generation and pathfinding.
 
 ---
+
+## 8. Generating paths with our fork [measured in simulation, 2026-12-13]
+
+Backs ADR 0019. Every number here is our simulation following a path, not a robot.
+
+**Why a fork.** Read at Choreo `53b6e69` (51 commits past `v2027.0.0-alpha-3`), the solver gives
+each wheel two independent limits: speed up to max motor speed x wheel radius, and force up to the
+smaller of max motor torque / wheel radius and friction. There is no torque-speed curve, voltage,
+current limit or battery sag; the last change to the drivetrain model was the friction limit in
+November 2024 (#913). [V]
+
+**What the fork adds** (`Drew-Robotics/Choreo`, branch `motor-curve-model`). Per wheel, winding
+volts plus back-EMF must fit under the battery rail, less a headroom held back for the follower;
+the rail is a decision variable that sags with the total electrical draw; rolling resistance and
+the rotor's inertia are charged against the motor's push. Braking is not limited by it. The block
+is optional and changes no schema version; without it the solver is stock.
+
+```json
+"motorModel": {
+  "kt": 0.01706,               // motor N*m per amp
+  "kv": 60.23,                 // motor rad/s per volt
+  "windingResistance": 0.0569, // ohms
+  "batteryVoltage": 12.0,      // open-circuit volts
+  "batteryResistance": 0.02,   // ohms; zero holds the rail fixed
+  "rollingForce": 4.134,       // N per wheel at the ground
+  "driveInertia": 0.002334,    // kg*m^2 at the wheel
+  "voltageHeadroom": 1.0,      // volts held back for the follower
+  "currentHeadroom": 0.0       // fraction of tmax held back
+}
+```
+
+The first seven are robot facts and `ChoreoProjectTest` holds them to `DriveConstants`. The two
+headrooms are planner tuning and live only in the project file.
+
+**To regenerate a path**, with the fork built (`cargo build --release -p choreo-cli` in the fork):
+
+```
+choreo-cli --chor src/main/deploy/choreo/2027beta.chor --trajectory SweepLeft --generate
+```
+
+Edit the project file with the fork's GUI or by hand. Stock Choreo's GUI drops `motorModel` on
+save.
+
+**What it buys.** Worst tracking error with the follower fed the true pose, on the prototype
+branch `prototype/sim-physics`:
+
+| Path | Generator | Duration | Along-track |
+|---|---|---|---|
+| Sweep | Stock, nameplate limits | 1.65 s | 0.493 m |
+| Sweep | Stock, limits derated to 0.71 N*m and 4740 RPM | 1.98 s | 0.040 m |
+| Sweep | Fork | 1.76 s | 0.046 m |
+| 10 m sprint | Stock, nameplate | 2.38 s | 1.39 m |
+| 10 m sprint | Stock, derated | 3.01 s | 0.052 m |
+| 10 m sprint | Fork | 2.63 s | 0.043 m |
+| 1 m hop | Stock, derated | 0.88 s | 0.013 m |
+| 1 m hop | Fork | 0.75 s | 0.014 m |
+
+A fixed 12 V rail alone changes nothing; battery sag and the losses each matter about equally.
+Solves take about three times as long.
+
+**What the follower needs to keep up.** A fork path runs every wheel at the current limit, and on
+a figure eight with three full spins the same 5.98 s path tracked to 0.31 m or to 0.03 m depending
+on the follower:
+
+| Follower | Along / cross / heading |
+|---|---|
+| One `kA`, modules wherever they were left | 0.313 m / 0.337 m / 22.9 deg |
+| Modules pointed along the first motion | 0.141 m / 0.174 m / 8.7 deg |
+| + feedforward from the path's own wheel forces | 0.091 m / 0.098 m / 3.1 deg |
+| + steer `kP` x3 | 0.033 m / 0.036 m / 2.0 deg |
+
+Almost all of the error is built in the first 0.75 s. Holding back 20 % of the current in the
+planner instead (`currentHeadroom`) gives 0.077 m at 6.65 s, so the follower is the better lever.
+
+**Not established.** The losses and the 1 V headroom were fitted to our own simulation on one
+path. Whether a SPARK limits braking current, and what steer `kP` the real modules take, are
+unmeasured.
 
 ## Sources
 

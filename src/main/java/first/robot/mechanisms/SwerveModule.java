@@ -36,6 +36,7 @@ import first.robot.DriveConstants.SwerveModuleConfig;
 import first.robot.Hardware;
 import org.wpilib.driverstation.RobotState;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.SwerveModuleAcceleration;
 import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
@@ -67,6 +68,7 @@ final class SwerveModule {
   private boolean driveVoltageMode;
   private boolean steerVoltageMode;
   private double driveVolts;
+  private double driveArbFeedforwardVolts;
   private double steerVolts;
   private double lastSeedTimestamp;
   private int seedCount;
@@ -188,13 +190,22 @@ final class SwerveModule {
     command(resolve(target), 0, false);
   }
 
-  void setTarget(SwerveModuleVelocity target, SwerveModuleAcceleration acceleration) {
+  // The planner's own force for this wheel, robot-relative, rather than a kA times acceleration:
+  // one kA assumes every wheel carries a quarter of the mass, which is wrong while the robot
+  // turns and translates together.
+  void setTarget(
+      SwerveModuleVelocity target, SwerveModuleAcceleration acceleration, Translation2d force) {
     // Resolved once, so the direction the feedforward is projected onto is the same one the wheel
     // is commanded in. Reading the sensor twice can straddle the 90-degree optimise boundary and
     // leave the feedforward pushing against the setpoint.
     var resolved = resolve(target);
+    double forceAlong =
+        force.getX() * resolved.angle.getCos() + force.getY() * resolved.angle.getSin();
     command(
-        resolved, DriveConstants.DRIVE_KA * accelerationAlong(acceleration, resolved.angle), false);
+        resolved,
+        DriveConstants.driveFeedforwardVolts(
+            forceAlong, accelerationAlong(acceleration, resolved.angle)),
+        false);
   }
 
   void setOpenLoopTarget(SwerveModuleVelocity target) {
@@ -210,6 +221,7 @@ final class SwerveModule {
     desired = resolved;
     steerSetpointMotorRotations = toSteerSetpoint(desired.angle);
     driveVoltageMode = open;
+    driveArbFeedforwardVolts = open ? 0 : arbFeedforwardVolts;
 
     if (open) {
       driveVolts = openLoopVolts(desired.velocity);
@@ -476,6 +488,11 @@ final class SwerveModule {
 
   boolean isClosingLoops() {
     return closingLoops;
+  }
+
+  // For the simulated drive loop, which the SPARK's arbFeedforward never reaches on its own.
+  double getDriveArbFeedforwardVolts() {
+    return driveArbFeedforwardVolts;
   }
 
   boolean isDriveVoltageMode() {
