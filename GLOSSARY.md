@@ -108,6 +108,22 @@ _Avoid_: boot pose, field-relative heading
 The path follower's pose error rotated into the path's own heading: along-track is ahead of or behind the plan (running late), cross-track is to the side of it (steering and heading problems).
 _Avoid_: x error, y error
 
+**Planned path**:
+A path as the planner solved it: where the robot goes, and the **wheel force** that gets it there.
+_Avoid_: trajectory (that is the motion alone), auto path
+
+**Wheel force**:
+The push the planner asked of one wheel at one moment of a **planned path**, robot-relative.
+_Avoid_: module force, feedforward force
+
+**Motor model**:
+What the planner knows about a drive motor and the battery behind it beyond a top speed and a top torque, so that it plans no push the rail cannot supply.
+_Avoid_: motor curve, derating
+
+**Start alignment**:
+The **module angles** a **planned path** wants before it starts, so no module has to swing round under full current.
+_Avoid_: pre-align, wheel pointing
+
 **The gate**:
 A season's vision code deciding whether to accept one measurement; it lives with the camera code, not in this repo.
 _Avoid_: filter, rejection

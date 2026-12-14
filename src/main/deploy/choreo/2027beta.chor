@@ -72,6 +72,17 @@
   "differentialTrackWidth": {
    "exp": "21.25 in",
    "val": 0.53975
+  },
+  "motorModel": {
+   "kt": 0.017061611374407582,
+   "kv": 60.22917500498387,
+   "windingResistance": 0.05687203791469194,
+   "batteryVoltage": 12.0,
+   "batteryResistance": 0.02,
+   "rollingForce": 4.133858267716535,
+   "driveInertia": 0.0023337360146484373,
+   "voltageHeadroom": 1.0,
+   "currentHeadroom": 0.0
   }
  },
  "generationFeatures": [],

@@ -35,8 +35,13 @@ public class SweepLeftAuto implements OpMode {
   private final TelemetryTable autoLog = TelemetryRegistry.getTable("/Auto");
   private final Command routine;
 
+  private final Robot robot;
+
   public SweepLeftAuto(Robot robot) {
+    this.robot = robot;
     routine = sweepLeft(robot);
+    // Selecting the auto is what puts its module angles on the dashboard, before the enable.
+    robot.drive.showStartAlignment(PATH);
   }
 
   @Override
@@ -49,6 +54,11 @@ public class SweepLeftAuto implements OpMode {
   @Override
   public void end() {
     Scheduler.getDefault().cancel(routine);
+  }
+
+  @Override
+  public void close() {
+    robot.drive.showStartAlignment("");
   }
 
   // Made inside the routine, so the binding is scoped to it and goes when it does.
@@ -86,9 +96,7 @@ public class SweepLeftAuto implements OpMode {
               // is over.
               autoLog.log("Complete", false);
 
-              // Seeded from the path the robot is about to drive, after the same alliance flip the
-              // follower will apply, so the first sample's error is where the robot was placed.
-              robot.poseEstimator.resetPose(robot.trajectory(PATH).start().pose);
+              robot.placeAtStartOf(PATH);
               bindZoneEntry(robot);
 
               coroutine.fork(elapsed());

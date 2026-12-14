@@ -4,6 +4,8 @@
 
 package first.robot;
 
+import static org.wpilib.units.Units.Meters;
+
 import org.wpilib.driverstation.Alliance;
 import org.wpilib.driverstation.MatchState;
 import org.wpilib.math.geometry.Pose2d;
@@ -15,14 +17,20 @@ import org.wpilib.math.trajectory.HolonomicSample;
 import org.wpilib.math.trajectory.HolonomicTrajectory;
 import org.wpilib.tunable.TunableBoolean;
 import org.wpilib.tunable.Tunables;
+import org.wpilib.units.measure.Distance;
 
 public final class FieldConstants {
   public static final TunableBoolean MIRRORED = Tunables.addBoolean("Mirrored", false);
 
+  // Choreo's field, wall to wall. The 2027 field is unannounced.
+  public static final Distance FIELD_LENGTH = Meters.of(16.541);
+  public static final Distance FIELD_WIDTH = Meters.of(8.0692);
+
   // WPILib's field frame is centred with +X toward the blue wall. Choreo still draws from the blue
   // wall's right corner with +X toward red, which in WPILib's frame is this pose (Field.setOrigin,
-  // BLUE_ALLIANCE_WALL_RIGHT_SIDE). Choreo's field is 16.541 x 8.0692 m.
-  private static final Pose2d CHOREO_ORIGIN = new Pose2d(16.541 / 2, 8.0692 / 2, Rotation2d.PI);
+  // BLUE_ALLIANCE_WALL_RIGHT_SIDE).
+  private static final Pose2d CHOREO_ORIGIN =
+      new Pose2d(FIELD_LENGTH.div(2), FIELD_WIDTH.div(2), Rotation2d.PI);
 
   private FieldConstants() {}
 
@@ -47,8 +55,17 @@ public final class FieldConstants {
     return onRed() ? flip(trajectory) : trajectory;
   }
 
+  // Wheel forces are robot-relative, so the flip leaves them alone and the mirror does not.
+  public static PlannedPath forCurrentAlliance(PlannedPath path) {
+    return new PlannedPath(forCurrentAlliance(path.trajectory()), path.forces());
+  }
+
   public static HolonomicTrajectory withDashboardMirror(HolonomicTrajectory trajectory) {
     return MIRRORED.getAsBoolean() ? mirror(trajectory) : trajectory;
+  }
+
+  public static PlannedPath withDashboardMirror(PlannedPath path) {
+    return MIRRORED.getAsBoolean() ? mirror(path) : path;
   }
 
   // Convert a measured pose back to the path's frame before comparing it to path thresholds.
@@ -76,6 +93,10 @@ public final class FieldConstants {
 
   public static Pose2d flip(Pose2d pose) {
     return new Pose2d(-pose.getX(), -pose.getY(), pose.getRotation().rotateBy(Rotation2d.PI));
+  }
+
+  public static PlannedPath mirror(PlannedPath path) {
+    return new PlannedPath(mirror(path.trajectory()), path.forces().mirrored());
   }
 
   // Reflect across the field's long axis (y = 0).

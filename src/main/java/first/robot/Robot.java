@@ -30,7 +30,6 @@ import org.wpilib.hardware.hal.util.HalHandleException;
 import org.wpilib.hardware.power.PowerDistribution;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
-import org.wpilib.math.trajectory.HolonomicTrajectory;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.system.DataLogManager;
 import org.wpilib.system.Filesystem;
@@ -195,7 +194,7 @@ public class Robot extends OpModeRobot {
     drive =
         new Drive(
             DriveConstants.DRIVE,
-            this::trajectory,
+            this::path,
             // A method reference, not a lambda over the field: the estimator is built from the
             // drive base two statements below this one, so the field is still blank here.
             this::estimatedPose,
@@ -238,9 +237,18 @@ public class Robot extends OpModeRobot {
   // The cache holds every path exactly as it was authored, and both transforms are applied here —
   // on a lookup, which autonomous makes once per schedule and therefore once per enable. They
   // commute, so this ordering is a reading preference and nothing else.
-  public HolonomicTrajectory trajectory(String name) {
+  public PlannedPath path(String name) {
     return FieldConstants.withDashboardMirror(
         FieldConstants.forCurrentAlliance(trajectories.get(name)));
+  }
+
+  // Seeded from the path the robot is about to drive, after the same transforms the follower will
+  // apply, so the first sample's error is where the robot was placed. A person carries the robot
+  // there; the simulated one is carried here.
+  public void placeAtStartOf(String pathName) {
+    var start = path(pathName).trajectory().start().pose;
+    poseEstimator.resetPose(start);
+    drive.placeInSim(start);
   }
 
   // An unimplemented read reports -1098, which is the HAL's not-implemented sentinel rather than

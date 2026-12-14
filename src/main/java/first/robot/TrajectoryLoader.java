@@ -17,6 +17,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisAccelerations;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.trajectory.HolonomicSample;
@@ -45,9 +46,15 @@ public final class TrajectoryLoader {
       double omega,
       double ax,
       double ay,
-      double alpha) {}
+      double alpha,
+      // Per wheel, in Choreo's field frame and Choreo's wheel order.
+      List<Double> fx,
+      List<Double> fy) {}
 
-  private final Map<String, HolonomicTrajectory> cache;
+  // Choreo writes front left, back left, back right, front right.
+  private static final int[] CHOREO_WHEEL = {0, 3, 1, 2};
+
+  private final Map<String, PlannedPath> cache;
 
   public TrajectoryLoader(Path deployDirectory) {
     var directory = deployDirectory.resolve(DIRECTORY);
@@ -67,13 +74,13 @@ public final class TrajectoryLoader {
     }
   }
 
-  public HolonomicTrajectory get(String name) {
-    var trajectory = cache.get(name);
-    if (trajectory == null) {
+  public PlannedPath get(String name) {
+    var path = cache.get(name);
+    if (path == null) {
       throw new NoSuchElementException(
           "No trajectory " + name + "; loaded " + new TreeSet<>(cache.keySet()));
     }
-    return trajectory;
+    return path;
   }
 
   private static String trajectoryName(Path file) {
@@ -81,7 +88,7 @@ public final class TrajectoryLoader {
     return name.substring(0, name.length() - EXTENSION.length());
   }
 
-  private static HolonomicTrajectory read(Path file) {
+  private static PlannedPath read(Path file) {
     var parsed = parse(file);
 
     if (parsed.version() != SCHEMA_VERSION) {
@@ -106,7 +113,33 @@ public final class TrajectoryLoader {
     if (trajectory.duration() <= 0) {
       throw new IllegalStateException(file + " lasts no time; generate it in Choreo");
     }
-    return trajectory;
+    if (!samples.stream().allMatch(TrajectoryLoader::hasWheelForces)) {
+      throw new IllegalStateException(file + " has no wheel forces; generate it in Choreo");
+    }
+    return new PlannedPath(trajectory, wheelForces(samples));
+  }
+
+  private static boolean hasWheelForces(ChoreoSample sample) {
+    return sample.fx() != null
+        && sample.fx().size() == CHOREO_WHEEL.length
+        && sample.fy() != null
+        && sample.fy().size() == CHOREO_WHEEL.length;
+  }
+
+  private static WheelForces wheelForces(List<ChoreoSample> samples) {
+    var seconds = new double[samples.size()];
+    var forces = new Translation2d[samples.size()][CHOREO_WHEEL.length];
+    for (int k = 0; k < seconds.length; k++) {
+      var sample = samples.get(k);
+      seconds[k] = sample.t();
+      var toRobot = new Rotation2d(-sample.heading());
+      for (int module = 0; module < CHOREO_WHEEL.length; module++) {
+        int wheel = CHOREO_WHEEL[module];
+        forces[k][module] =
+            new Translation2d(sample.fx().get(wheel), sample.fy().get(wheel)).rotateBy(toRobot);
+      }
+    }
+    return new WheelForces(seconds, forces);
   }
 
   private static ChoreoFile parse(Path file) {
