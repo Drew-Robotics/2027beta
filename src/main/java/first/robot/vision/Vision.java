@@ -16,11 +16,13 @@ import org.photonvision.EstimatedRobotPose;
 import org.photonvision.PhotonCamera;
 import org.photonvision.PhotonPoseEstimator;
 import org.photonvision.targeting.PhotonPipelineResult;
+import org.photonvision.targeting.PhotonTrackedTarget;
 import org.wpilib.fields.Field;
 import org.wpilib.fields.Fields;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.system.Timer;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.util.runtime.RuntimeLoader;
@@ -31,6 +33,7 @@ public final class Vision implements AutoCloseable {
   private final Drive drive;
   private final List<Feed> feeds = new ArrayList<>();
   private final Optional<VisionSim> sim;
+  private final Field layout;
 
   private record Feed(PhotonCamera camera, PhotonPoseEstimator poses, TelemetryTable log) {}
 
@@ -43,7 +46,7 @@ public final class Vision implements AutoCloseable {
     this.config = config;
     this.estimator = estimator;
     this.drive = drive;
-    var layout = Field.loadField(Fields.FRC_2026_REBUILT_WELDED);
+    layout = Field.loadField(Fields.FRC_2026_REBUILT_WELDED);
     sim =
         RobotBase.isSimulation()
             ? Optional.of(
@@ -61,6 +64,8 @@ public final class Vision implements AutoCloseable {
       // Not only because every frame is a sample: a protobuf entry logged on change shrinks its
       // buffer to the last message and then drops every longer one without a word.
       cameraLog.keepDuplicates("Result");
+      cameraLog.keepDuplicates("TagPoses");
+      cameraLog.keepDuplicates("TagCorners");
       cameraLog.log("RobotToCamera", camera.robotToCamera(), Transform3d.struct);
 
       var photonCamera = new PhotonCamera(camera.name());
@@ -86,6 +91,8 @@ public final class Vision implements AutoCloseable {
     for (var feed : feeds) {
       for (var result : feed.camera().getAllUnreadResults()) {
         feed.log().log("Result", result, PhotonPipelineResult.proto);
+        feed.log().log("TagPoses", tagPoses(result.targets), Pose3d.struct);
+        feed.log().log("TagCorners", corners(result.targets), Translation2d.struct);
         feed.poses().estimateCoprocMultiTagPose(result).ifPresent(pose -> gate(feed, pose));
       }
       // PhotonLib publishes these only to NetworkTables, and a log cannot be re-projected without
@@ -93,6 +100,20 @@ public final class Vision implements AutoCloseable {
       feed.camera().getCameraMatrix().ifPresent(m -> feed.log().log("Intrinsics", m.getData()));
       feed.camera().getDistCoeffs().ifPresent(d -> feed.log().log("Distortion", d.getData()));
     }
+  }
+
+  private Pose3d[] tagPoses(List<PhotonTrackedTarget> targets) {
+    return targets.stream()
+        .flatMap(target -> layout.getTagPose(target.fiducialId).stream())
+        .toArray(Pose3d[]::new);
+  }
+
+  // Pixels, four per tag in the order PhotonVision detected them.
+  private static Translation2d[] corners(List<PhotonTrackedTarget> targets) {
+    return targets.stream()
+        .flatMap(target -> target.detectedCorners.stream())
+        .map(corner -> new Translation2d(corner.x, corner.y))
+        .toArray(Translation2d[]::new);
   }
 
   private void gate(Feed feed, EstimatedRobotPose estimate) {

@@ -89,6 +89,8 @@ final class VisionSim implements AutoCloseable {
     cameraLog.keepDuplicates("VisibleTags");
     cameraLog.keepDuplicates("HiddenTags");
     cameraLog.keepDuplicates("HiddenBy");
+    cameraLog.keepDuplicates("VisibleTagPoses");
+    cameraLog.keepDuplicates("HiddenTagPoses");
     cameraLog.log("Resolution", new long[] {WIDTH, HEIGHT});
     cameraLog.log("DiagonalFov", DIAGONAL_FOV.getMeasure().in(Degrees));
     cameras.add(new CameraSim(camera, sim, cameraLog));
@@ -140,7 +142,16 @@ final class VisionSim implements AutoCloseable {
     log.log("VisibleTags", sighting.visible().stream().mapToLong(Integer::longValue).toArray());
     log.log("HiddenTags", hidden.stream().mapToLong(TagSighting.Hidden::id).toArray());
     log.log("HiddenBy", hidden.stream().map(TagSighting.Hidden::hiddenBy).toArray(String[]::new));
+    log.log("VisibleTagPoses", tagPoses(sighting.visible()), Pose3d.struct);
+    log.log(
+        "HiddenTagPoses",
+        tagPoses(hidden.stream().map(TagSighting.Hidden::id).toList()),
+        Pose3d.struct);
     return sighting.visible().stream().map(targets::get).toList();
+  }
+
+  private Pose3d[] tagPoses(List<Integer> ids) {
+    return ids.stream().map(id -> targets.get(id).getPose()).toArray(Pose3d[]::new);
   }
 
   @Override
