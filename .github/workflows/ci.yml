@@ -51,6 +51,13 @@ jobs:
           uv run --python 3.12 --with 'trimesh[easy]' --with numpy --with scipy
           python -m unittest discover -s tools/field-collision/tests
 
+      # The analyze-match skill's decoders and renderers, and the signal names they read.
+      - name: Test the log analysis tools
+        if: always()
+        run: >-
+          uv run --python 3.12 --with 'trimesh[easy]' --with numpy --with pillow
+          python -m unittest discover -s .claude/skills/analyze-match/tests
+
       - name: Annotate test failures on the diff
         if: always()
         uses: mikepenz/action-junit-report@v6

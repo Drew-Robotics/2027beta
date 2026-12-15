@@ -1,0 +1,141 @@
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+package first.robot.vision;
+
+import static org.wpilib.units.Units.Seconds;
+
+import first.robot.PoseEstimator;
+import first.robot.mechanisms.Drive;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.photonvision.EstimatedRobotPose;
+import org.photonvision.PhotonCamera;
+import org.photonvision.PhotonPoseEstimator;
+import org.photonvision.targeting.PhotonPipelineResult;
+import org.wpilib.fields.Field;
+import org.wpilib.fields.Fields;
+import org.wpilib.framework.RobotBase;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.system.Timer;
+import org.wpilib.telemetry.TelemetryTable;
+import org.wpilib.util.runtime.RuntimeLoader;
+
+public final class Vision implements AutoCloseable {
+  private final VisionConfig config;
+  private final PoseEstimator estimator;
+  private final Drive drive;
+  private final List<Feed> feeds = new ArrayList<>();
+  private final Optional<VisionSim> sim;
+
+  private record Feed(PhotonCamera camera, PhotonPoseEstimator poses, TelemetryTable log) {}
+
+  public Vision(
+      VisionConfig config,
+      PoseEstimator estimator,
+      Drive drive,
+      TelemetryTable log,
+      TelemetryTable simLog) {
+    this.config = config;
+    this.estimator = estimator;
+    this.drive = drive;
+    var layout = Field.loadField(Fields.FRC_2026_REBUILT_WELDED);
+    sim =
+        RobotBase.isSimulation()
+            ? Optional.of(
+                new VisionSim(
+                    layout, drive::sightTags, config.simSeed(), simLog.getTable("Vision")))
+            : Optional.empty();
+
+    var cameras = log.getTable("Cameras");
+    for (var camera : config.cameras()) {
+      var cameraLog = cameras.getTable(camera.name());
+      // One sample per measurement even when it repeats the last, so the three line up.
+      cameraLog.keepDuplicates("Accepted");
+      cameraLog.keepDuplicates("Reason");
+      cameraLog.keepDuplicates("StdDevs");
+      // Not only because every frame is a sample: a protobuf entry logged on change shrinks its
+      // buffer to the last message and then drops every longer one without a word.
+      cameraLog.keepDuplicates("Result");
+      cameraLog.log("RobotToCamera", camera.robotToCamera(), Transform3d.struct);
+
+      var photonCamera = new PhotonCamera(camera.name());
+      feeds.add(
+          new Feed(
+              photonCamera, new PhotonPoseEstimator(layout, camera.robotToCamera()), cameraLog));
+      sim.ifPresent(s -> s.add(camera, photonCamera));
+    }
+  }
+
+  // PhotonCamera starts a time-sync server in photontargeting's native library and takes the
+  // program down if it is missing, which it is on the bench Pi: the vendordep builds no linuxarm64.
+  public static boolean nativesLoad() {
+    try {
+      RuntimeLoader.loadLibrary("photontargetingJNI");
+      return true;
+    } catch (IOException e) {
+      return false;
+    }
+  }
+
+  public void periodic() {
+    for (var feed : feeds) {
+      for (var result : feed.camera().getAllUnreadResults()) {
+        feed.log().log("Result", result, PhotonPipelineResult.proto);
+        feed.poses().estimateCoprocMultiTagPose(result).ifPresent(pose -> gate(feed, pose));
+      }
+      // PhotonLib publishes these only to NetworkTables, and a log cannot be re-projected without
+      // them.
+      feed.camera().getCameraMatrix().ifPresent(m -> feed.log().log("Intrinsics", m.getData()));
+      feed.camera().getDistCoeffs().ifPresent(d -> feed.log().log("Distortion", d.getData()));
+    }
+  }
+
+  private void gate(Feed feed, EstimatedRobotPose estimate) {
+    double capture = estimate.timestampSeconds;
+    double now = Timer.getMonotonicTimestamp();
+    String reason;
+    if (capture > now) {
+      // A clock disagreement, and a window that ends before it starts throws.
+      reason = "CapturedInTheFuture";
+    } else if (capture < estimator.lastResetTimestamp()) {
+      reason = "CapturedBeforeReset";
+    } else {
+      var yawRate = drive.maxAbsYawRate(capture, now);
+      if (yawRate.isEmpty()) {
+        reason = "NoYawRateHistory";
+      } else if (yawRate.get().gt(config.maxYawRate())) {
+        reason = "Spinning";
+      } else {
+        reason = "";
+      }
+    }
+    boolean accepted = reason.isEmpty();
+
+    var log = feed.log();
+    log.log("Measurement", estimate.estimatedPose, Pose3d.struct);
+    log.log("Timestamp", Seconds.of(capture));
+    log.log("StdDevs", config.multiTagStdDevs().getData());
+    log.log("Accepted", accepted);
+    log.log("Reason", reason);
+    if (accepted) {
+      estimator.visionUpdate(estimate.estimatedPose, capture, config.multiTagStdDevs());
+    }
+  }
+
+  public void updateSim() {
+    sim.ifPresent(s -> drive.truePose().ifPresent(s::update));
+  }
+
+  @Override
+  public void close() {
+    sim.ifPresent(VisionSim::close);
+    for (var feed : feeds) {
+      feed.camera().close();
+    }
+  }
+}

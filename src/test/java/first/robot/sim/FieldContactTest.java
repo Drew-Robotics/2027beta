@@ -40,7 +40,7 @@ class FieldContactTest {
     assertTrue(run.maxPitchDegrees > 10, "pitched only " + run.maxPitchDegrees + " degrees");
     assertTrue(run.maxRollDegrees < 1, "rolled " + run.maxRollDegrees + " degrees going straight");
     assertTrue(run.maxHeight > BUMP_HEIGHT * 0.8, "never rose onto the bump: " + run.maxHeight);
-    assertEquals(0, run.sim.truePose3d().getZ(), 0.005, "not back on the floor");
+    assertEquals(0, run.sim.truePose().getZ(), 0.005, "not back on the floor");
   }
 
   @Test
@@ -133,15 +133,15 @@ class FieldContactTest {
   void aRobotParkedAcrossASlopeHoldsAndCarriesItsWeightNormalToIt() {
     double angle = Math.toRadians(10);
     var slope =
-        new CollisionModel(
-            List.of(
+        new CollisionModel(List.of())
+            .with(
                 new CollisionModel.Box(
                     new Pose3d(
                         new Translation3d(0, 0.5 * Math.sin(angle), -0.5 * Math.cos(angle)),
                         new Rotation3d(angle, 0, 0)),
                     20,
                     20,
-                    1)));
+                    1));
     var run = new PlantRun(config.withField(slope), Pose2d.ZERO).run(0, 1);
     var settled = run.sim.truePose();
     run.run(0, 2);

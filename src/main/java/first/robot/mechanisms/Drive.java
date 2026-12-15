@@ -32,9 +32,12 @@ import first.robot.Hardware;
 import first.robot.HolonomicPathFollower;
 import first.robot.PlannedPath;
 import first.robot.WheelForces;
+import first.robot.sim.CameraView;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SwerveDriveSim;
+import first.robot.sim.TagSighting;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -47,6 +50,7 @@ import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.button.CommandGamepad;
 import org.wpilib.command3.sysid.SysIdRoutine;
 import org.wpilib.command3.sysid.SysIdRoutine.Direction;
+import org.wpilib.fields.FieldTag;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.math.filter.SlewRateLimiter;
 import org.wpilib.math.geometry.Pose2d;
@@ -215,7 +219,7 @@ public class Drive implements Mechanism {
       gyroSim = gyro.getSimState();
       simDrift = Radians.zero();
       simYaw = Radians.zero();
-      lastTrueRotation = physics.truePose().getRotation();
+      lastTrueRotation = physics.truePose().toPose2d().getRotation();
       buildLoops(gains);
       for (int i = 0; i < MODULES; i++) {
         // Built below the SPARK it names: a sensor sim whose device does not resolve drops every
@@ -834,6 +838,16 @@ public class Drive implements Mechanism {
     }
   }
 
+  // Empty on a robot, which has no true pose to give.
+  public Optional<Pose3d> truePose() {
+    return Optional.ofNullable(physics).map(SwerveDriveSim::truePose);
+  }
+
+  // Empty on a robot, which has no sim world to look through.
+  public Optional<TagSighting> sightTags(CameraView camera, List<FieldTag> tags) {
+    return Optional.ofNullable(physics).map(p -> p.sightTags(camera, tags));
+  }
+
   // Does nothing on a robot, which a person carries.
   public void placeInSim(Pose2d pose) {
     if (physics == null) {
@@ -846,7 +860,7 @@ public class Drive implements Mechanism {
 
   public void simulationStart() {
     simYaw = Radians.zero();
-    lastTrueRotation = physics.truePose().getRotation();
+    lastTrueRotation = physics.truePose().toPose2d().getRotation();
     // setYaw's offset is integrated on top of whatever setRawYaw writes, by design, so zeroing
     // one leaves the other's offset in every reading with nothing in the log to show it.
     retry(() -> gyroSim.setRawYaw(0));
@@ -939,7 +953,7 @@ public class Drive implements Mechanism {
     // The Pigeon integrates what setRawYaw is handed, so it has to be a continuous angle. A
     // Rotation2d is wrapped, and handing it one steps a whole turn at the boundary, which the
     // emulated yaw then takes as real rotation the robot never did.
-    var trueRotation = physics.truePose().getRotation();
+    var trueRotation = physics.truePose().toPose2d().getRotation();
     simYaw = simYaw.plus(trueRotation.minus(lastTrueRotation).getMeasure());
     lastTrueRotation = trueRotation;
     simDrift = simDrift.plus(DriveConstants.GYRO_SIM_DRIFT.times(Constants.LOOP_PERIOD));
@@ -950,8 +964,7 @@ public class Drive implements Mechanism {
     retry(() -> gyroSim.setPitch(attitude.getMeasureY()));
     retry(() -> gyroSim.setRoll(attitude.getMeasureX()));
 
-    simLog.log("TruePose", physics.truePose(), Pose2d.struct);
-    simLog.log("TruePose3d", physics.truePose3d(), Pose3d.struct);
+    simLog.log("TruePose", physics.truePose(), Pose3d.struct);
     simLog.log("WheelLoads", physics.wheelLoads());
     simLog.log("ChassisContact", physics.chassisTouchesField());
     simLog.log("ModuleSlip", slipped);

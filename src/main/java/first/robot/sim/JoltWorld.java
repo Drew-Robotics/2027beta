@@ -26,8 +26,10 @@ import com.github.stephengold.joltjni.OffsetCenterOfMassShapeSettings;
 import com.github.stephengold.joltjni.PhysicsSystem;
 import com.github.stephengold.joltjni.Quat;
 import com.github.stephengold.joltjni.RMat44;
+import com.github.stephengold.joltjni.RRayCast;
 import com.github.stephengold.joltjni.RShapeCast;
 import com.github.stephengold.joltjni.RVec3;
+import com.github.stephengold.joltjni.RayCastResult;
 import com.github.stephengold.joltjni.ShapeCastSettings;
 import com.github.stephengold.joltjni.ShapeSettings;
 import com.github.stephengold.joltjni.SpecifiedBroadPhaseLayerFilter;
@@ -47,8 +49,10 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
 import java.util.Locale;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation3d;
 
 // Everything Jolt, behind doubles, so nothing else in the package holds an engine type. Z is up
 // and the floor's top is z = 0. One chassis and any number of static field shapes.
@@ -95,6 +99,8 @@ final class JoltWorld {
 
   private final int chassis;
   private final ConstShape wheel;
+  // Indexed by each field body's user data.
+  private final List<CollisionModel.Part> parts;
 
   // The field is static and the chassis is the one moving body. Friction and bounce are the
   // chassis's against any field part.
@@ -113,7 +119,7 @@ final class JoltWorld {
     layerPairs = new ObjectLayerPairFilterTable(2).enableCollision(MOVING, STATIC);
     layerVsBroadPhase = new ObjectVsBroadPhaseLayerFilterTable(broadPhaseLayers, 2, layerPairs, 2);
     system = new PhysicsSystem();
-    int maxBodies = field.shapes().size() + SPARE_BODIES;
+    int maxBodies = field.parts().size() + SPARE_BODIES;
     system.init(maxBodies, 0, 1024, 1024, broadPhaseLayers, layerVsBroadPhase, layerPairs);
     system.setGravity(0, 0, (float) -GRAVITY);
     bodies = system.getBodyInterface();
@@ -125,6 +131,7 @@ final class JoltWorld {
     touchSettings.setMaxSeparationDistance(TOUCH_DISTANCE);
     touchHit = new AnyHitCollideShapeCollector();
 
+    parts = field.parts();
     addField(field, friction);
     chassis = addChassis(shape, friction, bounce);
     float halfWidth = (float) shape.wheelWidth() / 2;
@@ -168,34 +175,38 @@ final class JoltWorld {
   }
 
   private void addField(CollisionModel field, double friction) {
-    for (var shape : field.shapes()) {
-      switch (shape) {
-        case CollisionModel.Box box -> addBox(box, friction);
-        case CollisionModel.Cylinder cylinder -> addCylinder(cylinder, friction);
-        case CollisionModel.ConvexHull hull -> addHull(hull, friction);
-      }
+    var parts = field.parts();
+    for (int i = 0; i < parts.size(); i++) {
+      int body =
+          switch (parts.get(i).shape()) {
+            case CollisionModel.Box box -> addBox(box, friction);
+            case CollisionModel.Cylinder cylinder -> addCylinder(cylinder, friction);
+            case CollisionModel.ConvexHull hull -> addHull(hull, friction);
+          };
+      bodies.setUserData(body, i);
     }
     // One rebuild of the static tree once every static body is in, as Jolt asks.
     system.optimizeBroadPhase();
   }
 
-  private void addBox(CollisionModel.Box box, double friction) {
+  private int addBox(CollisionModel.Box box, double friction) {
     float halfX = (float) box.lengthMeters() / 2;
     float halfY = (float) box.widthMeters() / 2;
     float halfZ = (float) box.heightMeters() / 2;
     var settings = new BoxShapeSettings(halfX, halfY, halfZ, convexRadius(halfX, halfY, halfZ));
     var pose = box.pose();
-    addStatic(settings, pose.getX(), pose.getY(), pose.getZ(), quat(pose.getRotation()), friction);
+    return addStatic(
+        settings, pose.getX(), pose.getY(), pose.getZ(), quat(pose.getRotation()), friction);
   }
 
   // The model's cylinder axis is local Z and Jolt's is local Y.
-  private void addCylinder(CollisionModel.Cylinder cylinder, double friction) {
+  private int addCylinder(CollisionModel.Cylinder cylinder, double friction) {
     float half = (float) cylinder.lengthMeters() / 2;
     float radius = (float) cylinder.radiusMeters();
     var settings = new CylinderShapeSettings(half, radius, convexRadius(half, radius, radius));
     var yToZ = Quat.sRotation(new Vec3(1, 0, 0), (float) (Math.PI / 2));
     var pose = cylinder.pose();
-    addStatic(
+    return addStatic(
         settings,
         pose.getX(),
         pose.getY(),
@@ -204,12 +215,12 @@ final class JoltWorld {
         friction);
   }
 
-  private void addHull(CollisionModel.ConvexHull hull, double friction) {
+  private int addHull(CollisionModel.ConvexHull hull, double friction) {
     var points =
         hull.vertices().stream()
             .map(v -> new Vec3((float) v.getX(), (float) v.getY(), (float) v.getZ()))
             .toList();
-    addStatic(
+    return addStatic(
         new ConvexHullShapeSettings(points, HULL_CONVEX_RADIUS),
         0,
         0,
@@ -218,7 +229,7 @@ final class JoltWorld {
         friction);
   }
 
-  private void addStatic(
+  private int addStatic(
       ShapeSettings shape, double x, double y, double z, Quat rotation, double friction) {
     var created = shape.create();
     if (created.hasError()) {
@@ -228,7 +239,7 @@ final class JoltWorld {
         new BodyCreationSettings(
             created.get(), new RVec3(x, y, z), rotation, EMotionType.Static, STATIC);
     settings.setFriction((float) friction);
-    bodies.createAndAddBody(settings, EActivation.DontActivate);
+    return bodies.createAndAddBody(settings, EActivation.DontActivate);
   }
 
   private static float convexRadius(float... halves) {
@@ -387,6 +398,28 @@ final class JoltWorld {
       out[6] = contact.getZ();
       out[7] = hit.getPenetrationDepth();
       return true;
+    }
+  }
+
+  // The source name of the nearest field shape on the segment from one point to the other,
+  // ignoring the last marginMeters of it, or null. The chassis is not on the field's layer.
+  String firstFieldPart(Translation3d from, Translation3d to, double marginMeters) {
+    var along = to.minus(from);
+    var reach = along.times(Math.max(0, 1 - marginMeters / along.getNorm()));
+    // The direction's length is the ray's.
+    try (var ray =
+            new RRayCast(
+                from.getX(),
+                from.getY(),
+                from.getZ(),
+                (float) reach.getX(),
+                (float) reach.getY(),
+                (float) reach.getZ());
+        var hit = new RayCastResult()) {
+      if (!query.castRay(ray, hit, staticBroadPhase, staticLayer, anyBody)) {
+        return null;
+      }
+      return parts.get((int) bodies.getUserData(hit.getBodyId())).source();
     }
   }
 

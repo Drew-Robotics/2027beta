@@ -39,13 +39,13 @@ class RebuiltFieldTest {
 
   @Test
   void theFileHasAFloorAndEveryShapeLoads() {
-    assertTrue(field.shapes().size() > 1000, field.shapes().size() + " shapes");
+    assertTrue(field.parts().size() > 1000, field.parts().size() + " shapes");
     var sim = new SwerveDriveSim(config.withField(field));
     sim.resetPose(Pose2d.ZERO);
 
     drive(sim, 0, 1);
 
-    assertEquals(0, sim.truePose3d().getZ(), 0.005, "the robot is not resting on the floor");
+    assertEquals(0, sim.truePose().getZ(), 0.005, "the robot is not resting on the floor");
     assertFalse(sim.chassisTouchesField(), "the robot starts inside a field part");
   }
 

@@ -102,7 +102,7 @@ class SwerveDriveSimTest {
         Math.abs(sim.trueVelocity().omega) > 5, "the robot is not turning: " + sim.trueVelocity());
     assertEquals(
         0,
-        sim.truePose().getTranslation().getNorm(),
+        sim.truePose().toPose2d().getTranslation().getNorm(),
         0.01,
         "the robot translated while spinning: " + sim.truePose());
   }
@@ -222,8 +222,8 @@ class SwerveDriveSimTest {
   void aRobotLeftAloneStaysExactlyWhereItIs() {
     advance(Seconds.of(1));
 
-    assertPoseNear(Pose2d.ZERO, sim.truePose());
-    assertEquals(0, sim.truePose3d().getZ(), 1e-4, "the robot is not resting on the floor");
+    assertPoseNear(Pose2d.ZERO, sim.truePose().toPose2d());
+    assertEquals(0, sim.truePose().getZ(), 1e-4, "the robot is not resting on the floor");
     assertFalse(sim.chassisTouchesField(), "the belly pan or a bumper is on the floor");
   }
 
@@ -305,7 +305,7 @@ class SwerveDriveSimTest {
     sim.resetPose(placed);
     state = sim.moduleStates();
 
-    assertPoseNear(placed, sim.truePose());
+    assertPoseNear(placed, sim.truePose().toPose2d());
     assertEquals(0, sim.trueVelocity().vx, 1e-12);
     assertEquals(0, state[0].wheelVelocityRadPerSec(), 1e-12);
     assertEquals(travelled, state[0].wheelPositionRad(), 1e-12);
