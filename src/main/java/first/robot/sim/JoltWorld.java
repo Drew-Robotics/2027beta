@@ -52,6 +52,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Locale;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation3d;
 
 // Everything Jolt, behind doubles, so nothing else in the package holds an engine type. Z is up
 // and the floor's top is z = 0. One chassis and any number of static field shapes.
@@ -400,18 +401,20 @@ final class JoltWorld {
     }
   }
 
-  // The source name of the nearest field shape on the segment from (x0, y0, z0) to (x1, y1, z1),
+  // The source name of the nearest field shape on the segment from one point to the other,
   // ignoring the last marginMeters of it, or null. The chassis is not on the field's layer.
-  String firstFieldPart(
-      double x0, double y0, double z0, double x1, double y1, double z1, double marginMeters) {
-    double dx = x1 - x0;
-    double dy = y1 - y0;
-    double dz = z1 - z0;
-    double reach = Math.max(0, 1 - marginMeters / Math.sqrt(dx * dx + dy * dy + dz * dz));
+  String firstFieldPart(Translation3d from, Translation3d to, double marginMeters) {
+    var along = to.minus(from);
+    var reach = along.times(Math.max(0, 1 - marginMeters / along.getNorm()));
     // The direction's length is the ray's.
     try (var ray =
             new RRayCast(
-                x0, y0, z0, (float) (dx * reach), (float) (dy * reach), (float) (dz * reach));
+                from.getX(),
+                from.getY(),
+                from.getZ(),
+                (float) reach.getX(),
+                (float) reach.getY(),
+                (float) reach.getZ());
         var hit = new RayCastResult()) {
       if (!query.castRay(ray, hit, staticBroadPhase, staticLayer, anyBody)) {
         return null;

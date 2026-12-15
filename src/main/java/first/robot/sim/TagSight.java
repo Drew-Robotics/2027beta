@@ -46,10 +46,7 @@ final class TagSight {
       }
       String blocker = null;
       for (int i = 0; i < corners.size() && blocker == null; i++) {
-        var c = corners.get(i);
-        blocker =
-            world.firstFieldPart(
-                eye.getX(), eye.getY(), eye.getZ(), c.getX(), c.getY(), c.getZ(), MARGIN);
+        blocker = world.firstFieldPart(eye, corners.get(i), MARGIN);
       }
       if (blocker == null) {
         visible.add(tag.getID());
