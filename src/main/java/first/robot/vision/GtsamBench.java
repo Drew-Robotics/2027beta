@@ -5,11 +5,16 @@
 package first.robot.vision;
 
 import java.io.IOException;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -43,15 +48,20 @@ import org.wpilib.util.runtime.RuntimeLoader;
 public final class GtsamBench implements AutoCloseable {
   public static final boolean ENABLED = true;
 
-  private record Phase(boolean localizer, int cameras, double odometryHz) {}
+  // Memory diagnosis: A runs each piece alone with default malloc, B the full run with two arenas.
+  private static final boolean LIMIT_ARENAS = false;
+
+  private record Phase(
+      String name, boolean localizer, boolean tags, int cameras, double odometryHz) {}
 
   private static final List<Phase> PHASES =
-      List.of(
-          new Phase(false, 0, 0),
-          new Phase(true, 1, 200),
-          new Phase(true, 2, 200),
-          new Phase(true, 4, 200),
-          new Phase(true, 2, 50));
+      LIMIT_ARENAS
+          ? List.of(new Phase("full, 2 arenas", true, true, 1, 200))
+          : List.of(
+              new Phase("baseline", false, false, 0, 0),
+              new Phase("camera sim only", false, false, 1, 0),
+              new Phase("odometry only", true, false, 0, 200),
+              new Phase("full", true, true, 1, 200));
   private static final double PHASE_SECONDS = 60;
   // The bench has no swap: past this the harness stops itself, well before the OOM killer and the
   // hardware watchdog get involved.
@@ -110,6 +120,8 @@ public final class GtsamBench implements AutoCloseable {
   private boolean stoppedForMemory;
   private long lastRssNanos;
   private long peakRssMb;
+  private long startRssMb;
+  private boolean finished;
 
   public static boolean nativesLoad() {
     try {
@@ -123,6 +135,10 @@ public final class GtsamBench implements AutoCloseable {
 
   public GtsamBench(Field layout, List<Camera> mounts) {
     this.layout = layout;
+    if (LIMIT_ARENAS) {
+      // M_ARENA_MAX; set before the localizer starts its threads.
+      System.out.println("[GtsamBench] mallopt(M_ARENA_MAX, 2): " + malloc("mallopt", -8, 2));
+    }
     for (var tag : layout.getTags()) {
       targets.add(new VisionTargetSim(tag.getPose(), TargetModel.kAprilTag36h11, tag.getID()));
     }
@@ -141,7 +157,7 @@ public final class GtsamBench implements AutoCloseable {
   }
 
   public void periodic() {
-    if (stoppedForMemory) {
+    if (stoppedForMemory || finished) {
       return;
     }
     long now = RobotController.getMonotonicTime();
@@ -160,7 +176,12 @@ public final class GtsamBench implements AutoCloseable {
       if (phaseIndex >= 0) {
         report();
       }
-      startPhase((phaseIndex + 1) % PHASES.size(), now);
+      if (phaseIndex == PHASES.size() - 1) {
+        System.out.println("[GtsamBench] done");
+        finished = true;
+        return;
+      }
+      startPhase(phaseIndex + 1, now);
       return;
     }
     if (lastLoopNanos != 0) {
@@ -170,6 +191,7 @@ public final class GtsamBench implements AutoCloseable {
 
     var phase = PHASES.get(phaseIndex);
     if (!phase.localizer()) {
+      sightings.clear();
       return;
     }
 
@@ -182,6 +204,9 @@ public final class GtsamBench implements AutoCloseable {
       lastOdometryNanos = now;
     }
     for (Sighting s; (s = sightings.poll()) != null; ) {
+      if (!phase.tags()) {
+        continue;
+      }
       localizer.submitTagObservation(
           s.captureMicros(),
           s.tagId(),
@@ -215,14 +240,14 @@ public final class GtsamBench implements AutoCloseable {
     for (var stats : List.of(stepNanos, frameNanos, loopNanos, submitNanos, errorMetres)) {
       stats.clear();
     }
-    if (!phase.localizer()) {
-      return;
-    }
+    startRssMb = rssMb();
 
-    localizer = new GTSAMConcurrentLocalizer(layout, TargetModel.kAprilTag36h11);
-    lastOdometryPose = truePose(now);
-    lastOdometryNanos = now;
-    localizer.submitReset(lastOdometryPose, odometryNoise, now / 1000);
+    if (phase.localizer()) {
+      localizer = new GTSAMConcurrentLocalizer(layout, TargetModel.kAprilTag36h11);
+      lastOdometryPose = truePose(now);
+      lastOdometryNanos = now;
+      localizer.submitReset(lastOdometryPose, odometryNoise, now / 1000);
+    }
 
     for (var mount : cameraMounts.subList(0, phase.cameras())) {
       var properties =
@@ -246,19 +271,21 @@ public final class GtsamBench implements AutoCloseable {
 
     running = true;
     var stepping = localizer;
-    startWorker(
-        "gtsam-bench-step",
-        STEP_PERIOD_NANOS,
-        start -> {
-          try {
-            stepping.step();
-            stepNanos.add(System.nanoTime() - start);
-          } catch (RuntimeException e) {
-            if (stepFailures.getAndIncrement() == 0) {
-              System.out.println("[GtsamBench] first step failure: " + e.getMessage());
+    if (stepping != null) {
+      startWorker(
+          "gtsam-bench-step",
+          STEP_PERIOD_NANOS,
+          start -> {
+            try {
+              stepping.step();
+              stepNanos.add(System.nanoTime() - start);
+            } catch (RuntimeException e) {
+              if (stepFailures.getAndIncrement() == 0) {
+                System.out.println("[GtsamBench] first step failure: " + e.getMessage());
+              }
             }
-          }
-        });
+          });
+    }
     if (!cameras.isEmpty()) {
       startWorker("gtsam-bench-cameras", FRAME_PERIOD_NANOS, this::simulateFrames);
     }
@@ -316,6 +343,12 @@ public final class GtsamBench implements AutoCloseable {
 
   private void report() {
     var phase = PHASES.get(phaseIndex);
+    long endRssMb = rssMb();
+    stopPhase();
+    malloc("malloc_trim", 0L);
+    System.out.printf(
+        "[GtsamBench] %s: rss MB start=%d end=%d peak=%d afterTrim=%d%n",
+        phase.name(), startRssMb, endRssMb, peakRssMb, rssMb());
     System.out.printf(
         "[GtsamBench] localizer=%b cameras=%d odometryHz=%.0f tags=%d stepFailures=%d peakRssMb=%d"
             + " | step ms %s"
@@ -331,6 +364,27 @@ public final class GtsamBench implements AutoCloseable {
         loopNanos.summary(1e6),
         submitNanos.summary(1e6),
         errorMetres.summary(1));
+  }
+
+  // glibc only; elsewhere these are skipped.
+  private static Optional<Integer> malloc(String function, Object... args) {
+    var linker = Linker.nativeLinker();
+    var symbol = linker.defaultLookup().find(function);
+    if (symbol.isEmpty()) {
+      return Optional.empty();
+    }
+    var arguments =
+        Arrays.stream(args)
+            .map(a -> a instanceof Long ? ValueLayout.JAVA_LONG : ValueLayout.JAVA_INT)
+            .toArray(ValueLayout[]::new);
+    MethodHandle handle =
+        linker.downcallHandle(symbol.get(), FunctionDescriptor.of(ValueLayout.JAVA_INT, arguments));
+    try {
+      return Optional.of((int) handle.invokeWithArguments(args));
+    } catch (Throwable e) {
+      System.out.println("[GtsamBench] " + function + " failed: " + e);
+      return Optional.empty();
+    }
   }
 
   // Linux only; elsewhere the guard never trips.
