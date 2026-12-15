@@ -36,6 +36,7 @@ import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.simulation.SimHooks;
 import org.wpilib.telemetry.MockTelemetryBackend;
 import org.wpilib.telemetry.MockTelemetryBackend.LogProtobufValue;
+import org.wpilib.telemetry.MockTelemetryBackend.LogStringValue;
 import org.wpilib.telemetry.MockTelemetryBackend.LogStructValue;
 import org.wpilib.telemetry.MultiTelemetryBackend;
 import org.wpilib.telemetry.TelemetryRegistry;
@@ -244,6 +245,50 @@ class VisionCorrectionTest {
       assertEquals(0, cameraPose.getTranslation().getDistance(expected.getTranslation()), 1e-9);
       assertEquals(2, ((long[]) values(simTable + "Resolution", 0).getLast()).length);
     }
+  }
+
+  // The run never leaves the field, and the back camera ends about 6.5 m from its tags, so the
+  // pose limits reject nothing in it and it accepts the frames it did before them.
+  @Test
+  void noFrameBreaksAPoseLimit() {
+    for (var camera : VisionConstants.VISION.cameras()) {
+      var reasons =
+          values("/Vision/Cameras/" + camera.name() + "/Reason", 0).stream()
+              .map(v -> ((LogStringValue) v).value())
+              .toList();
+      assertFalse(reasons.isEmpty(), camera.name() + " logged no verdict");
+      for (var limit : List.of("OutsideField", "OffTheFloor", "TagsTooFar")) {
+        assertFalse(reasons.contains(limit), camera.name() + " rejected a frame as " + limit);
+      }
+    }
+  }
+
+  // TagCount and StdDevs are written before Strategy for each measurement.
+  @Test
+  void multiTagFramesKeepTheCoprocessorSolveAndItsStdDevs() {
+    int multiTag = 0;
+    for (var camera : VisionConstants.VISION.cameras()) {
+      var table = "/Vision/Cameras/" + camera.name() + "/";
+      Number tagCount = null;
+      double[] stdDevs = null;
+      for (var action : backend.getActions()) {
+        if (action.path().equals(table + "TagCount") && action.value() instanceof Number n) {
+          tagCount = n;
+        } else if (action.path().equals(table + "StdDevs")
+            && action.value() instanceof double[] d) {
+          stdDevs = d;
+        } else if (action.path().equals(table + "Strategy")
+            && action.value() instanceof LogStringValue strategy
+            && strategy.value().equals("MULTI_TAG_PNP_ON_COPROCESSOR")) {
+          multiTag++;
+          assertTrue(tagCount.intValue() >= 2, camera.name() + " solved " + tagCount + " tags");
+          assertTrue(
+              Double.isFinite(stdDevs[3]),
+              camera.name() + " gave a multi-tag frame no rotation std dev");
+        }
+      }
+    }
+    assertTrue(multiTag > 0, "no multi-tag frame");
   }
 
   @Test

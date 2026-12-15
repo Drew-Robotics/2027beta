@@ -161,6 +161,49 @@ class DriverHeadingTest {
     assertEquals(before.getDegrees(), estimator.driverHeading(BLUE).getDegrees(), 1e-9);
   }
 
+  // The hold keeps gyro yaw, so pressing start mid-hold moves the driver's forward but must not
+  // turn the robot to a heading that only exists in the new frame.
+  @Test
+  void aRezeroDuringAHoldLeavesItsTurnAlone() {
+    switchOnFacing(TOWARD_RED_WALL);
+    var hold = new HeadingHold();
+    holdingCommand(hold, 0);
+    turnTo(TOWARD_RED_WALL.plus(Rotation2d.fromDegrees(3)));
+    double before = holdingCommand(hold, 0.01).omega;
+
+    estimator.rezeroDriverHeading(BLUE);
+    double after = holdingCommand(hold, 0.02).omega;
+
+    assertTrue(before < 0, "the hold did not turn back a robot pushed CCW: " + before);
+    assertEquals(before, after, 1e-9);
+  }
+
+  @Test
+  void aSeedDuringAHoldLeavesItsTurnAlone() {
+    switchOnFacing(TOWARD_RED_WALL);
+    var hold = new HeadingHold();
+    holdingCommand(hold, 0);
+    turnTo(TOWARD_RED_WALL.plus(Rotation2d.fromDegrees(-3)));
+    double before = holdingCommand(hold, 0.01).omega;
+
+    estimator.resetPose(new Pose2d(3, 1, Rotation2d.fromDegrees(60)));
+    double after = holdingCommand(hold, 0.02).omega;
+
+    assertTrue(before > 0, "the hold did not turn back a robot pushed CW: " + before);
+    assertEquals(before, after, 1e-9);
+  }
+
+  // Robot-relative, with the stick pushed forwards and the right stick released.
+  private ChassisVelocities holdingCommand(HeadingHold hold, double now) {
+    return Drive.teleopVelocities(
+        hold,
+        Drive.driverVelocities(FORWARD, 0, 0, BLUE),
+        gyro().toRotation2d(),
+        0,
+        estimator.driverHeading(BLUE),
+        now);
+  }
+
   private void switchOnFacing(Rotation2d heading) {
     headingAtPowerOn = heading;
     trueHeading = heading;

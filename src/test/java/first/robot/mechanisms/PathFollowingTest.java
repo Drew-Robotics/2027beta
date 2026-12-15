@@ -4,6 +4,7 @@
 
 package first.robot.mechanisms;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.Meters;
@@ -17,18 +18,25 @@ import first.robot.DriveConstants;
 import first.robot.FieldConstants;
 import first.robot.HolonomicPathFollower;
 import first.robot.PlannedPath;
+import first.robot.PoseEstimator;
 import first.robot.TrajectoryLoader;
-import first.robot.WheelForces;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SimModuleState;
 import first.robot.sim.SwerveDriveSim;
 import first.robot.sim.SwerveSimConfig;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.internal.UnitTelemetry;
+import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
+import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
 import org.wpilib.system.Filesystem;
 import org.wpilib.telemetry.MockTelemetryBackend;
@@ -63,6 +71,11 @@ class PathFollowingTest {
   private MockTelemetryBackend backend;
   private TelemetryTable log;
   private double now;
+  private PoseEstimator odometry;
+  private boolean[] slipping = new boolean[MODULES];
+  private final List<boolean[]> slipped = new ArrayList<>();
+  private final List<boolean[]> flagged = new ArrayList<>();
+  private final List<double[]> residuals = new ArrayList<>();
 
   @BeforeEach
   void setUp() {
@@ -124,6 +137,32 @@ class PathFollowingTest {
     drive("FigureEight", Meters.of(0.08), Degrees.of(5), Seconds.of(2));
   }
 
+  // The wheels hold their grip all the way round, so a wheel the odometry leaves out is a false
+  // alarm. The quiet residuals printed here are what SLIP_RESIDUAL_LIMIT was set against.
+  @Test
+  void noWheelIsFlaggedAsSlippingOnAFigureEightThatKeepsItsGrip() {
+    drive("FigureEight", Meters.of(0.08), Degrees.of(5), Seconds.of(2));
+
+    var quiet = new ArrayList<Double>();
+    for (int cycle = 0; cycle < flagged.size(); cycle++) {
+      for (int i = 0; i < MODULES; i++) {
+        if (slipped.get(cycle)[i]) {
+          continue;
+        }
+        quiet.add(residuals.get(cycle)[i]);
+        assertTrue(!flagged.get(cycle)[i], "module " + i + " flagged at cycle " + cycle);
+      }
+    }
+    quiet.sort(null);
+    System.out.printf(
+        "FigureEight residual without slip over %d samples: p99 %.4f m/s, p99.9 %.4f m/s, max"
+            + " %.4f m/s%n",
+        quiet.size(),
+        quiet.get((int) (quiet.size() * 0.99)),
+        quiet.get((int) (quiet.size() * 0.999)),
+        quiet.getLast());
+  }
+
   private void drive(String pathName, Distance maxTrackError, Angle maxHeadingError, Time margin) {
     drive(load(pathName), pathName, maxTrackError, maxHeadingError, margin);
   }
@@ -141,7 +180,7 @@ class PathFollowingTest {
     double started = now;
     var follower =
         new HolonomicPathFollower(
-            trajectory,
+            path,
             () -> physics.truePose().toPose2d(),
             () -> now,
             DriveConstants.PATH_FOLLOWER,
@@ -150,10 +189,21 @@ class PathFollowingTest {
     double worstAlongTrack = 0;
     double worstCrossTrack = 0;
     double worstHeadingError = 0;
+    boolean paused = false;
     double deadline = started + trajectory.duration() + margin.in(Seconds);
+    odometry =
+        new PoseEstimator(
+            kinematics, gyroHeading(), modulePositions(), trajectory.start().pose, log);
     while (!follower.isFinished() && now < deadline) {
-      step(follower, path.forces());
+      Arrays.fill(slipping, false);
+      step(follower);
       now += LOOP;
+      paused |= follower.isPaused();
+      odometry.odometryUpdate(gyroHeading(), modulePositions());
+      odometry.log();
+      slipped.add(slipping.clone());
+      flagged.add(backend.getLastValue("/Odometry/ModuleSlipDetected", boolean[].class));
+      residuals.add(backend.getLastValue("/Odometry/ModuleResidual", double[].class));
       worstAlongTrack = Math.max(worstAlongTrack, Math.abs(last("/AlongTrackError")));
       worstCrossTrack = Math.max(worstCrossTrack, Math.abs(last("/CrossTrackError")));
       worstHeadingError = Math.max(worstHeadingError, Math.abs(last("/HeadingError")));
@@ -162,6 +212,8 @@ class PathFollowingTest {
     assertTrue(
         follower.isFinished(),
         pathName + " was still not done " + now + " s in, against a deadline of " + deadline);
+    assertFalse(follower.timedOut(), pathName + " timed out");
+    assertFalse(paused, pathName + " paused its clock on a clean run");
     assertTrue(
         worstAlongTrack <= maxTrackError.in(Meters),
         pathName + " ran " + worstAlongTrack + " m behind or ahead of the path at its worst");
@@ -171,6 +223,111 @@ class PathFollowingTest {
     assertTrue(
         worstHeadingError <= maxHeadingError.in(Radians),
         pathName + " ran " + worstHeadingError + " rad off the path's heading at its worst");
+  }
+
+  // Held still for a second just before the bend, as a defender would. Paused, the follower waits
+  // on the bend and drives it once let go; unpaused, its setpoint has gone round the corner and the
+  // robot is pulled across the inside of it.
+  @Test
+  void aRobotHeldBeforeTheBendDrivesTheBendOnceLetGo() {
+    var held = driveHeld(DriveConstants.PATH_FOLLOWER);
+
+    assertTrue(held.paused(), "holding the robot never paused the path");
+    assertTrue(held.finished(), "a held robot never finished the path");
+    assertFalse(held.timedOut(), "a held robot timed out");
+    assertTrue(
+        held.worstOffPathAfterResume() < 0.15,
+        "after letting go, the robot ran " + held.worstOffPathAfterResume() + " m off the path");
+  }
+
+  @Test
+  void withoutThePauseTheSameRobotCutsTheCorner() {
+    var held = driveHeld(DriveConstants.PATH_FOLLOWER.withPause(HolonomicPathFollower.Pause.NEVER));
+
+    assertTrue(
+        held.worstOffPath() > 0.5,
+        "an unpaused follower stayed within " + held.worstOffPath() + " m of the path");
+  }
+
+  private record HeldRun(
+      boolean finished,
+      boolean timedOut,
+      boolean paused,
+      double worstOffPath,
+      double worstOffPathAfterResume) {}
+
+  private static final double HOLD_FROM = 0.4;
+  private static final double HOLD_FOR = 1.0;
+  // Newtons per metre per second, and newtons: a defender that gives at two centimetres a second
+  // under everything the drive can push with, and stops no harder than this chassis can take
+  // without tipping.
+  private static final double HOLD_DAMPING = 20_000;
+  private static final double HOLD_MAX = 1_000;
+
+  private HeldRun driveHeld(HolonomicPathFollower.Config config) {
+    var path = load("SweepLeft");
+    var trajectory = path.trajectory();
+    physics.resetPose(trajectory.start().pose);
+    align(Drive.startAngles(kinematics, path));
+
+    double started = now;
+    var follower =
+        new HolonomicPathFollower(
+            path, () -> physics.truePose().toPose2d(), () -> now, config, log);
+    var planned = follower.plannedPath();
+
+    boolean held = false;
+    boolean paused = false;
+    boolean released = false;
+    boolean resumed = false;
+    double worstOffPath = 0;
+    double worstOffPathAfterResume = 0;
+    double deadline = started + trajectory.duration() + 10;
+    while (!follower.isFinished() && now < deadline) {
+      double heldFor = now - started - HOLD_FROM;
+      if (heldFor >= 0 && heldFor < HOLD_FOR) {
+        hold();
+        held = true;
+      } else if (held) {
+        released = true;
+      }
+      step(follower);
+      now += LOOP;
+      paused |= follower.isPaused();
+      resumed |= released && !follower.isPaused();
+      double offPath = distanceFrom(planned, physics.truePose().toPose2d().getTranslation());
+      worstOffPath = Math.max(worstOffPath, offPath);
+      if (resumed) {
+        worstOffPathAfterResume = Math.max(worstOffPathAfterResume, offPath);
+      }
+    }
+    return new HeldRun(
+        follower.isFinished(), follower.timedOut(), paused, worstOffPath, worstOffPathAfterResume);
+  }
+
+  private void hold() {
+    var velocity = physics.trueVelocity();
+    var heading = physics.truePose().toPose2d().getRotation();
+    var fieldVelocity = new Translation2d(velocity.vx, velocity.vy).rotateBy(heading);
+    var force = fieldVelocity.times(-HOLD_DAMPING);
+    if (force.getNorm() > HOLD_MAX) {
+      force = force.times(HOLD_MAX / force.getNorm());
+    }
+    physics.applyExternalForce(force.getX(), force.getY(), LOOP);
+  }
+
+  // To the nearest point on the polyline through the planned poses, not the nearest pose: the
+  // samples are up to 0.13 m apart at speed.
+  private static double distanceFrom(Pose2d[] planned, Translation2d point) {
+    double nearest = Double.POSITIVE_INFINITY;
+    for (int i = 0; i + 1 < planned.length; i++) {
+      var a = planned[i].getTranslation();
+      var ab = planned[i + 1].getTranslation().minus(a);
+      double lengthSquared = ab.getSquaredNorm();
+      double t = lengthSquared == 0 ? 0 : Math.clamp(point.minus(a).dot(ab) / lengthSquared, 0, 1);
+      nearest = Math.min(nearest, a.plus(ab.times(t)).getDistance(point));
+    }
+    return nearest;
   }
 
   private double last(String name) {
@@ -208,12 +365,11 @@ class PathFollowingTest {
 
   // Everything Drive does between a follower and the plant, with the SPARK-side loops modelled at
   // their own rate rather than at the robot's.
-  private void step(HolonomicPathFollower follower, WheelForces forces) {
+  private void step(HolonomicPathFollower follower) {
     var heading = physics.truePose().toPose2d().getRotation();
     var field = follower.nextFieldRelativeVelocities();
     var robotRelative = field.toRobotRelative(heading);
     var accelerations = follower.currentAcceleration().toRobotRelative(heading);
-    double seconds = follower.setpointSeconds();
 
     var targets =
         SwerveDriveKinematics.desaturateWheelVelocities(
@@ -229,7 +385,7 @@ class PathFollowingTest {
     for (int i = 0; i < MODULES; i++) {
       var azimuth = state[i].azimuth();
       var desired = targets[i].optimize(azimuth).cosineScale(azimuth);
-      var force = forces.at(seconds, i);
+      var force = follower.currentWheelForce(i);
       feedforward[i] =
           DriveConstants.driveFeedforwardVolts(
               force.getX() * desired.angle.getCos() + force.getY() * desired.angle.getSin(),
@@ -256,7 +412,27 @@ class PathFollowingTest {
                 DriveConstants.steerMotorRotations(state[i].azimuthRotations()), SUB_STEP, rail);
       }
       state = physics.update(driveVolts, steerVolts, SUB_STEP);
+      for (int i = 0; i < MODULES; i++) {
+        slipping[i] |= state[i].slipping();
+      }
     }
+  }
+
+  // What the Pigeon reports on a flat floor: the model's own heading, widened.
+  private Rotation3d gyroHeading() {
+    return new Rotation3d(physics.truePose().toPose2d().getRotation());
+  }
+
+  private SwerveModulePosition[] modulePositions() {
+    var state = physics.moduleStates();
+    var positions = new SwerveModulePosition[MODULES];
+    for (int i = 0; i < MODULES; i++) {
+      positions[i] =
+          new SwerveModulePosition(
+              state[i].wheelPositionRad() * DriveConstants.WHEEL_RADIUS.in(Meters),
+              state[i].azimuth());
+    }
+    return positions;
   }
 
   private static PlannedPath load(String pathName) {

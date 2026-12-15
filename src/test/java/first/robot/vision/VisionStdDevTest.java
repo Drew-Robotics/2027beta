@@ -151,9 +151,16 @@ class VisionStdDevTest {
     report();
   }
 
+  // Without slip rejection, which would hold the wheels' drift to a centimetre and leave the two
+  // vectors nothing to correct.
   private static PoseEstimator estimator(TelemetryTable log) {
     return new PoseEstimator(
-        drive.getKinematics(), drive.getGyroOrientation(), drive.getModulePositions(), FAR, log);
+        drive.getKinematics(),
+        drive.getGyroOrientation(),
+        drive.getModulePositions(),
+        FAR,
+        log,
+        false);
   }
 
   private static void slipAbout() {
