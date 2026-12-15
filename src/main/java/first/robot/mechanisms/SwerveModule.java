@@ -456,6 +456,7 @@ final class SwerveModule {
     moduleLog.log("DriveOutput", driveMotor.getAppliedOutput().get());
     moduleLog.log("DriveCurrent", Amps.of(driveMotor.getOutputCurrent().get()));
     moduleLog.log("DriveTemp", Celsius.of(driveMotor.getMotorTemperature().get()));
+    moduleLog.log("DriveFeedforward", Volts.of(driveArbFeedforwardVolts));
     moduleLog.log("SteerSetpoint", desired.angle.getMeasure());
     moduleLog.log("SteerAngle", getAngle().getMeasure());
     // The seed against what it seeded: the two disagreeing by more than the reduction's backlash
