@@ -4,6 +4,7 @@
 
 package first.robot.vision;
 
+import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.Seconds;
 
 import first.robot.PoseEstimator;
@@ -15,6 +16,7 @@ import java.util.Optional;
 import org.photonvision.EstimatedRobotPose;
 import org.photonvision.PhotonCamera;
 import org.photonvision.PhotonPoseEstimator;
+import org.photonvision.targeting.MultiTargetPNPResult;
 import org.photonvision.targeting.PhotonPipelineResult;
 import org.photonvision.targeting.PhotonTrackedTarget;
 import org.wpilib.fields.Field;
@@ -35,7 +37,8 @@ public final class Vision implements AutoCloseable {
   private final Optional<VisionSim> sim;
   private final Field layout;
 
-  private record Feed(PhotonCamera camera, PhotonPoseEstimator poses, TelemetryTable log) {}
+  private record Feed(
+      Camera mount, PhotonCamera camera, PhotonPoseEstimator poses, TelemetryTable log) {}
 
   public Vision(
       VisionConfig config,
@@ -61,6 +64,8 @@ public final class Vision implements AutoCloseable {
       cameraLog.keepDuplicates("Accepted");
       cameraLog.keepDuplicates("Reason");
       cameraLog.keepDuplicates("StdDevs");
+      cameraLog.keepDuplicates("AverageTagDistance");
+      cameraLog.keepDuplicates("TagCount");
       // Not only because every frame is a sample: a protobuf entry logged on change shrinks its
       // buffer to the last message and then drops every longer one without a word.
       cameraLog.keepDuplicates("Result");
@@ -71,7 +76,10 @@ public final class Vision implements AutoCloseable {
       var photonCamera = new PhotonCamera(camera.name());
       feeds.add(
           new Feed(
-              photonCamera, new PhotonPoseEstimator(layout, camera.robotToCamera()), cameraLog));
+              camera,
+              photonCamera,
+              new PhotonPoseEstimator(layout, camera.robotToCamera()),
+              cameraLog));
       sim.ifPresent(s -> s.add(camera, photonCamera));
     }
   }
@@ -93,7 +101,9 @@ public final class Vision implements AutoCloseable {
         feed.log().log("Result", result, PhotonPipelineResult.proto);
         feed.log().log("TagPoses", tagPoses(result.targets), Pose3d.struct);
         feed.log().log("TagCorners", corners(result.targets), Translation2d.struct);
-        feed.poses().estimateCoprocMultiTagPose(result).ifPresent(pose -> gate(feed, pose));
+        feed.poses()
+            .estimateCoprocMultiTagPose(result)
+            .ifPresent(pose -> gate(feed, pose, result.getMultiTagResult().orElseThrow()));
       }
       // PhotonLib publishes these only to NetworkTables, and a log cannot be re-projected without
       // them.
@@ -116,7 +126,7 @@ public final class Vision implements AutoCloseable {
         .toArray(Translation2d[]::new);
   }
 
-  private void gate(Feed feed, EstimatedRobotPose estimate) {
+  private void gate(Feed feed, EstimatedRobotPose estimate, MultiTargetPNPResult solve) {
     double capture = estimate.timestampSeconds;
     double now = Timer.getMonotonicTimestamp();
     String reason;
@@ -137,15 +147,33 @@ public final class Vision implements AutoCloseable {
     }
     boolean accepted = reason.isEmpty();
 
+    double distance = averageTagDistance(feed.mount(), estimate.estimatedPose, solve);
+    int tagCount = solve.fiducialIDsUsed.size();
+    var stdDevs = config.stdDevModel().stdDevs(distance, tagCount, feed.mount().stdDevFactor());
+
     var log = feed.log();
     log.log("Measurement", estimate.estimatedPose, Pose3d.struct);
     log.log("Timestamp", Seconds.of(capture));
-    log.log("StdDevs", config.multiTagStdDevs().getData());
+    log.log("AverageTagDistance", Meters.of(distance));
+    log.log("TagCount", tagCount);
+    log.log("StdDevs", stdDevs.getData());
     log.log("Accepted", accepted);
     log.log("Reason", reason);
     if (accepted) {
-      estimator.visionUpdate(estimate.estimatedPose, capture, config.multiTagStdDevs());
+      estimator.visionUpdate(estimate.estimatedPose, capture, stdDevs);
     }
+  }
+
+  // Over the tags the solve used, since the frame's targets also hold any it dropped, and from the
+  // solved camera pose. With no tag in the layout the distance is infinite, and so is every std
+  // dev.
+  private double averageTagDistance(Camera mount, Pose3d robot, MultiTargetPNPResult solve) {
+    var camera = robot.plus(mount.robotToCamera()).getTranslation();
+    return solve.fiducialIDsUsed.stream()
+        .flatMap(id -> layout.getTagPose(id).stream())
+        .mapToDouble(tag -> tag.getTranslation().getDistance(camera))
+        .average()
+        .orElse(Double.POSITIVE_INFINITY);
   }
 
   public void updateSim() {

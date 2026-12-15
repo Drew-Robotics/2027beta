@@ -78,7 +78,7 @@ class HiddenTagTest {
     var config =
         new VisionConfig(
             List.of(CAMERA),
-            VisionConstants.VISION.multiTagStdDevs(),
+            VisionConstants.VISION.stdDevModel(),
             VisionConstants.VISION.maxYawRate(),
             8852);
     vision = new Vision(config, estimator, drive, log.getTable("Vision"), log.getTable("Sim"));

@@ -6,4 +6,8 @@ package first.robot.vision;
 
 import org.wpilib.math.geometry.Transform3d;
 
-public record Camera(String name, Transform3d robotToCamera) {}
+public record Camera(String name, Transform3d robotToCamera, double stdDevFactor) {
+  public Camera(String name, Transform3d robotToCamera) {
+    this(name, robotToCamera, 1.0);
+  }
+}

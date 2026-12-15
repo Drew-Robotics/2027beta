@@ -154,6 +154,60 @@ saturation** — a measurement 10 m off moves the estimate ten times as far as o
 **[V]** That is exactly why WPILib's javadoc reaches for the one-metre gate, and exactly why
 one bad frame hurts.
 
+### Family A in our simulator — sim, not robot
+
+Measured by `VisionStdDevTest` (seed 8852) for
+[#205](https://github.com/Drew-Robotics/2027beta/issues/205). **These are simulator numbers.**
+They describe PhotonLib's camera sim with our placeholder camera, not any real camera, and say
+nothing about what `k_xy` should be on the robot.
+
+Sim settings (`VisionSim`): 1280×800, 70° diagonal, 50 fps, corner noise 0.25 ± 0.08 px, latency
+30 ± 10 ms, no distortion. One camera, the `front` mount from `VisionConstants`, facing the red hub
+from about 5.5 m (2–4 tags, d̄ 5.4–6.6 m) and then from about 1.75 m (2 tags, d̄ 1.7–1.8 m).
+
+**The sim's own `k_xy`** is the median, over accepted multi-tag frames, of the per-axis
+`|measured − true|` at capture divided by `d̄²/n^p`. A σ is that median ÷ 0.674, the median of a
+half-normal:
+
+| Exponent `p` | 2 tags (166 frames) | 3 tags (235) | 4 tags (49) | All (450) |
+|---|---|---|---|---|
+| `n²` (6328 2026), median | 0.0037 m | 0.0019 m | 0.0002 m | **0.0021 m** |
+| `n²`, as σ | 0.0055 m | 0.0029 m | 0.0002 m | 0.0031 m |
+| `n` (6324, AdvantageKit), median | 0.0019 m | 0.0006 m | 0.0000 m | 0.0008 m |
+| `n`, as σ | 0.0027 m | 0.0010 m | 0.0001 m | 0.0012 m |
+
+On this measure the sim's camera is about five times better than 6328's `k_xy = 0.01`, which
+the code ships with (about three times taking 0.01 as a σ). **The run does not settle `n`
+against `n²`.** `k` falls steeply with tag count under either exponent, the 4-tag frames by more
+than ten times. Tag count is also confounded with distance: every near frame sees 2 tags, and
+every 3- and 4-tag frame is far. That pattern fits error growing more slowly than `d²` (6328 used
+`d^1.2` in 2025) as well as it fits either count exponent. Settling it needs frames with different
+counts at the same distance.
+
+**Scaled against the fixed `(0.2, 0.2, 0.4, 0.5)`**, the fused estimate's translation error
+against the true pose, sampled every 5 ms loop:
+
+| Segment | Scaled (6328 constants) median / p95 / max | Fixed | Odometry only |
+|---|---|---|---|
+| Far, d̄ ≈ 5.5 m | 1.9 / 6.2 / 10.0 cm | 2.4 / 9.5 / 12.5 cm | 5.7 / 26.1 / 29.8 cm |
+| Near, d̄ ≈ 1.75 m | 1.7 / 25.6 / 29.6 cm | 1.8 / 25.1 / 28.0 cm | 9.7 / 32.0 / 35.8 cm |
+
+The near p95 is high for both because the diagonal launches carry the tags out of view, and
+nothing corrects the estimate until they come back.
+
+⚠️ **This result needs odometry to drift.** With 6328's constants the model trusts vision more
+than the fixed vector everywhere inside about 9 m with two tags (`0.01·d²/4 < 0.2` until
+d̄ ≈ 8.9 m). That pays only when odometry is worse than vision. With straight launches (4 m/s
+along the robot's x for 0.2 s, in place of the test's diagonal legs) the sim's wheels barely slip
+(odometry-only p95 1.5 cm), and the fixed vector won both segments by a few millimetres (far p95
+1.3 cm against 2.2 cm), because a smaller gain averages more vision noise.
+The test drives diagonal launches so odometry drifts by decimetres, and asserts that it does. Also
+note that `PoseEstimator3d`'s gain is fixed per measurement rather than grown with time since the
+last frame, so "trust vision more" here always means "pass more vision noise through".
+
+In the straight-launch run, making multi-tag frames ignore heading (`σ_θ = ∞`) changed no
+translation figure to the millimetre, so this sim does not answer the heading open question.
+
 ---
 
 ## 3. Gyro versus vision yaw
