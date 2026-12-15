@@ -99,7 +99,7 @@ final class JoltWorld {
   private final int chassis;
   private final ConstShape wheel;
   // Indexed by each field body's user data.
-  private final List<String> sources;
+  private final List<CollisionModel.Part> parts;
 
   // The field is static and the chassis is the one moving body. Friction and bounce are the
   // chassis's against any field part.
@@ -118,7 +118,7 @@ final class JoltWorld {
     layerPairs = new ObjectLayerPairFilterTable(2).enableCollision(MOVING, STATIC);
     layerVsBroadPhase = new ObjectVsBroadPhaseLayerFilterTable(broadPhaseLayers, 2, layerPairs, 2);
     system = new PhysicsSystem();
-    int maxBodies = field.shapes().size() + SPARE_BODIES;
+    int maxBodies = field.parts().size() + SPARE_BODIES;
     system.init(maxBodies, 0, 1024, 1024, broadPhaseLayers, layerVsBroadPhase, layerPairs);
     system.setGravity(0, 0, (float) -GRAVITY);
     bodies = system.getBodyInterface();
@@ -130,7 +130,7 @@ final class JoltWorld {
     touchSettings.setMaxSeparationDistance(TOUCH_DISTANCE);
     touchHit = new AnyHitCollideShapeCollector();
 
-    sources = field.sources();
+    parts = field.parts();
     addField(field, friction);
     chassis = addChassis(shape, friction, bounce);
     float halfWidth = (float) shape.wheelWidth() / 2;
@@ -174,10 +174,10 @@ final class JoltWorld {
   }
 
   private void addField(CollisionModel field, double friction) {
-    var shapes = field.shapes();
-    for (int i = 0; i < shapes.size(); i++) {
+    var parts = field.parts();
+    for (int i = 0; i < parts.size(); i++) {
       int body =
-          switch (shapes.get(i)) {
+          switch (parts.get(i).shape()) {
             case CollisionModel.Box box -> addBox(box, friction);
             case CollisionModel.Cylinder cylinder -> addCylinder(cylinder, friction);
             case CollisionModel.ConvexHull hull -> addHull(hull, friction);
@@ -416,7 +416,7 @@ final class JoltWorld {
       if (!query.castRay(ray, hit, staticBroadPhase, staticLayer, anyBody)) {
         return null;
       }
-      return sources.get((int) bodies.getUserData(hit.getBodyId()));
+      return parts.get((int) bodies.getUserData(hit.getBodyId())).source();
     }
   }
 

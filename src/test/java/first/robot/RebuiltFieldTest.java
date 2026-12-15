@@ -39,7 +39,7 @@ class RebuiltFieldTest {
 
   @Test
   void theFileHasAFloorAndEveryShapeLoads() {
-    assertTrue(field.shapes().size() > 1000, field.shapes().size() + " shapes");
+    assertTrue(field.parts().size() > 1000, field.parts().size() + " shapes");
     var sim = new SwerveDriveSim(config.withField(field));
     sim.resetPose(Pose2d.ZERO);
 

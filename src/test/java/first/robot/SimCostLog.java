@@ -52,7 +52,7 @@ class SimCostLog {
     System.out.printf(
         "Sim cost, %d field shapes, per %d-sub-step loop: p50 %.1f us, p99 %.1f us, p99.9 %.1f us,"
             + " max %.1f us over %d loops; field load %.0f ms%n",
-        field.shapes().size(),
+        field.parts().size(),
         SUB_STEPS,
         nanos[MEASURED / 2] / 1e3,
         nanos[(int) (MEASURED * 0.99)] / 1e3,

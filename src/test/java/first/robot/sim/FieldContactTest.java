@@ -133,15 +133,15 @@ class FieldContactTest {
   void aRobotParkedAcrossASlopeHoldsAndCarriesItsWeightNormalToIt() {
     double angle = Math.toRadians(10);
     var slope =
-        new CollisionModel(
-            List.of(
+        new CollisionModel(List.of())
+            .with(
                 new CollisionModel.Box(
                     new Pose3d(
                         new Translation3d(0, 0.5 * Math.sin(angle), -0.5 * Math.cos(angle)),
                         new Rotation3d(angle, 0, 0)),
                     20,
                     20,
-                    1)));
+                    1));
     var run = new PlantRun(config.withField(slope), Pose2d.ZERO).run(0, 1);
     var settled = run.sim.truePose();
     run.run(0, 2);

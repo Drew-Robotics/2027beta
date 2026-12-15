@@ -5,28 +5,21 @@
 package first.robot.sim;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation3d;
 
 // What a simulated robot touches, in the WPILib field frame with Z up, in metres. The floor is one
-// of the shapes: a model without one lets the robot fall forever. Each shape's source is the name
-// of the field-model part it was fitted to, and a part can be several shapes.
-public record CollisionModel(List<Shape> shapes, List<String> sources) {
+// of the shapes: a model without one lets the robot fall forever.
+public record CollisionModel(List<Part> parts) {
   public CollisionModel {
-    shapes = List.copyOf(shapes);
-    sources = List.copyOf(sources);
-    if (sources.size() != shapes.size()) {
-      throw new IllegalArgumentException(
-          shapes.size() + " shapes but " + sources.size() + " source names");
-    }
+    parts = List.copyOf(parts);
   }
 
-  public CollisionModel(List<Shape> shapes) {
-    this(shapes, Collections.nCopies(shapes.size(), ""));
-  }
+  // source is the name of the field-model part the shape was fitted to, and one field-model part
+  // can be several shapes.
+  public record Part(String source, Shape shape) {}
 
   public sealed interface Shape permits Box, Cylinder, ConvexHull {}
 
@@ -51,7 +44,7 @@ public record CollisionModel(List<Shape> shapes, List<String> sources) {
   private static final double WALL_HEIGHT = 0.5;
 
   public static CollisionModel floor() {
-    return new CollisionModel(List.of(floorSlab()), List.of("floor"));
+    return new CollisionModel(List.of(new Part("floor", floorSlab())));
   }
 
   // A floor and four walls around a rectangle centred on the origin.
@@ -72,11 +65,9 @@ public record CollisionModel(List<Shape> shapes, List<String> sources) {
   }
 
   public CollisionModel with(String source, Shape shape) {
-    var more = new ArrayList<>(shapes);
-    more.add(shape);
-    var named = new ArrayList<>(sources);
-    named.add(source);
-    return new CollisionModel(more, named);
+    var more = new ArrayList<>(parts);
+    more.add(new Part(source, shape));
+    return new CollisionModel(more);
   }
 
   private static Box floorSlab() {
