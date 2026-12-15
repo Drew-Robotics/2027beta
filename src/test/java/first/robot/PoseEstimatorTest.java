@@ -102,7 +102,7 @@ class PoseEstimatorTest {
     Arrays.fill(driveVolts, DRIVE_VOLTS);
     advance(TRAVEL);
 
-    var truePose = sim.truePose();
+    var truePose = sim.truePose().toPose2d();
     assertTrue(truePose.getTranslation().getNorm() > 1, "the robot barely moved: " + truePose);
     assertTracks(truePose);
   }
@@ -123,7 +123,7 @@ class PoseEstimatorTest {
     // heading can read as barely moved.
     assertTrue(
         Math.abs(sim.trueVelocity().omega) > 5, "the robot is not turning: " + sim.trueVelocity());
-    assertTracks(sim.truePose());
+    assertTracks(sim.truePose().toPose2d());
   }
 
   @Test
@@ -205,7 +205,7 @@ class PoseEstimatorTest {
 
   // What the Pigeon reports on a flat floor: the model's own heading, widened.
   private Rotation3d gyroHeading() {
-    return new Rotation3d(sim.truePose().getRotation());
+    return new Rotation3d(sim.truePose().toPose2d().getRotation());
   }
 
   private SwerveModulePosition[] modulePositions() {

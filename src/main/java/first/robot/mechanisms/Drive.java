@@ -215,7 +215,7 @@ public class Drive implements Mechanism {
       gyroSim = gyro.getSimState();
       simDrift = Radians.zero();
       simYaw = Radians.zero();
-      lastTrueRotation = physics.truePose().getRotation();
+      lastTrueRotation = physics.truePose().toPose2d().getRotation();
       buildLoops(gains);
       for (int i = 0; i < MODULES; i++) {
         // Built below the SPARK it names: a sensor sim whose device does not resolve drops every
@@ -846,7 +846,7 @@ public class Drive implements Mechanism {
 
   public void simulationStart() {
     simYaw = Radians.zero();
-    lastTrueRotation = physics.truePose().getRotation();
+    lastTrueRotation = physics.truePose().toPose2d().getRotation();
     // setYaw's offset is integrated on top of whatever setRawYaw writes, by design, so zeroing
     // one leaves the other's offset in every reading with nothing in the log to show it.
     retry(() -> gyroSim.setRawYaw(0));
@@ -939,7 +939,7 @@ public class Drive implements Mechanism {
     // The Pigeon integrates what setRawYaw is handed, so it has to be a continuous angle. A
     // Rotation2d is wrapped, and handing it one steps a whole turn at the boundary, which the
     // emulated yaw then takes as real rotation the robot never did.
-    var trueRotation = physics.truePose().getRotation();
+    var trueRotation = physics.truePose().toPose2d().getRotation();
     simYaw = simYaw.plus(trueRotation.minus(lastTrueRotation).getMeasure());
     lastTrueRotation = trueRotation;
     simDrift = simDrift.plus(DriveConstants.GYRO_SIM_DRIFT.times(Constants.LOOP_PERIOD));
@@ -950,8 +950,7 @@ public class Drive implements Mechanism {
     retry(() -> gyroSim.setPitch(attitude.getMeasureY()));
     retry(() -> gyroSim.setRoll(attitude.getMeasureX()));
 
-    simLog.log("TruePose", physics.truePose(), Pose2d.struct);
-    simLog.log("TruePose3d", physics.truePose3d(), Pose3d.struct);
+    simLog.log("TruePose", physics.truePose(), Pose3d.struct);
     simLog.log("WheelLoads", physics.wheelLoads());
     simLog.log("ChassisContact", physics.chassisTouchesField());
     simLog.log("ModuleSlip", slipped);

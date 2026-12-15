@@ -141,7 +141,11 @@ class PathFollowingTest {
     double started = now;
     var follower =
         new HolonomicPathFollower(
-            trajectory, physics::truePose, () -> now, DriveConstants.PATH_FOLLOWER, log);
+            trajectory,
+            () -> physics.truePose().toPose2d(),
+            () -> now,
+            DriveConstants.PATH_FOLLOWER,
+            log);
 
     double worstAlongTrack = 0;
     double worstCrossTrack = 0;
@@ -205,7 +209,7 @@ class PathFollowingTest {
   // Everything Drive does between a follower and the plant, with the SPARK-side loops modelled at
   // their own rate rather than at the robot's.
   private void step(HolonomicPathFollower follower, WheelForces forces) {
-    var heading = physics.truePose().getRotation();
+    var heading = physics.truePose().toPose2d().getRotation();
     var field = follower.nextFieldRelativeVelocities();
     var robotRelative = field.toRobotRelative(heading);
     var accelerations = follower.currentAcceleration().toRobotRelative(heading);

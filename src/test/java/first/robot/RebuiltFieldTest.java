@@ -45,7 +45,7 @@ class RebuiltFieldTest {
 
     drive(sim, 0, 1);
 
-    assertEquals(0, sim.truePose3d().getZ(), 0.005, "the robot is not resting on the floor");
+    assertEquals(0, sim.truePose().getZ(), 0.005, "the robot is not resting on the floor");
     assertFalse(sim.chassisTouchesField(), "the robot starts inside a field part");
   }
 
