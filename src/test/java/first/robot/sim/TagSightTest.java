@@ -67,8 +67,8 @@ class TagSightTest {
     assertEquals(List.of(), sighting.hidden());
   }
 
-  // Where PhotonLib's own sim sees tags 15 and 16 on the blue tower wall through the blue hub: the
-  // robot a metre from centre facing blue, its camera 0.3 m forward, 0.5 m up and tilted up 0.2
+  // Where PhotonLib's own sim sees tags 15 and 16 on the red tower wall through the red hub: the
+  // robot a metre from centre facing red, its camera 0.3 m forward, 0.5 m up and tilted up 0.2
   // rad, with the placeholder camera's 1280x800 at 70 degrees diagonal.
   @Test
   void tagsBehindTheHubAreHiddenByItsRearPanel() {

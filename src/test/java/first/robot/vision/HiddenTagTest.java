@@ -36,8 +36,8 @@ import org.wpilib.telemetry.TelemetryRegistry;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.units.Measure;
 
-// The robot parked a metre from centre facing blue, where PhotonLib's own sim sees tags 15 and 16
-// on the blue tower wall through the blue hub.
+// The robot parked a metre from centre facing red, where PhotonLib's own sim sees tags 15 and 16
+// on the red tower wall through the red hub.
 @ResourceLock("timing")
 class HiddenTagTest {
   private static final double LOOP = 0.005;

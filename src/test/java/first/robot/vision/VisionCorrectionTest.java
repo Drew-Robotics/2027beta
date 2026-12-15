@@ -52,7 +52,7 @@ class VisionCorrectionTest {
   private static final Pose2d START = new Pose2d(0, 0, Rotation2d.PI);
   private static final double SPEED = 4.0;
 
-  // Short enough that the drift leaves the front camera clear of the blue hub, which hides every
+  // Short enough that the drift leaves the front camera clear of the red hub, which hides every
   // tag from it up close.
   private static final double LEG = 0.3;
   // Long enough after stopping for the last frame captured on the move to have landed.
@@ -120,7 +120,7 @@ class VisionCorrectionTest {
     drive.placeInSim(START);
     estimator.resetPose(START);
 
-    // Robot-relative: the robot faces -X, so "forward" drives at the blue hub.
+    // Robot-relative: the robot faces -X, so "forward" drives at the red hub.
     var legs =
         List.of(
             new ChassisVelocities(SPEED, 0, 0),
