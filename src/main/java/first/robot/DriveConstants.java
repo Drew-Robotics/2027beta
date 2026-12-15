@@ -330,7 +330,9 @@ public final class DriveConstants {
   // has been driven on a chassis; the gains are a starting point that a bring-up replaces, and the
   // margin is the worst settling time the simulated paths take past their own duration, rounded up.
   // The pause sits well above the 0.1 m the hardest simulated path peaks at, so a clean run never
-  // trips it; the cap is what a 20 s auto can spend on one pinned path and still run the next.
+  // trips it. A second's hold costs about 1.8 s of pause in sim, because the robot lags and pauses
+  // again a few times while it gets back up to the plan's speed; the cap leaves room for that and
+  // still lets a 20 s auto give up on one pinned path and run the next.
   public static final HolonomicPathFollower.Config PATH_FOLLOWER =
       new HolonomicPathFollower.Config(
           5.0,
@@ -340,7 +342,7 @@ public final class DriveConstants {
           Degrees.of(2),
           Seconds.of(2),
           new HolonomicPathFollower.Pause(
-              Meters.of(0.25), Seconds.of(0.1), Meters.of(0.10), Seconds.of(2)));
+              Meters.of(0.25), Seconds.of(0.1), Meters.of(0.10), Seconds.of(3)));
 
   public record DriveMotorGains(double kP, double kS, double kV) {}
 

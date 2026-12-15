@@ -194,7 +194,7 @@ public final class SwerveDriveSim {
   }
 
   private boolean pushedExternally() {
-    return externalSecondsLeft > 0;
+    return externalSecondsLeft > 1e-9;
   }
 
   private void pushExternally(double dt) {
