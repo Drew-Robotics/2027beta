@@ -834,6 +834,11 @@ public class Drive implements Mechanism {
     }
   }
 
+  // Empty on a robot, which has no true pose to give.
+  public Optional<Pose3d> truePose() {
+    return Optional.ofNullable(physics).map(SwerveDriveSim::truePose);
+  }
+
   // Does nothing on a robot, which a person carries.
   public void placeInSim(Pose2d pose) {
     if (physics == null) {
