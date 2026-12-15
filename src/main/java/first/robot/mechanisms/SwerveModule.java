@@ -199,8 +199,7 @@ final class SwerveModule {
     // is commanded in. Reading the sensor twice can straddle the 90-degree optimise boundary and
     // leave the feedforward pushing against the setpoint.
     var resolved = resolve(target);
-    double forceAlong =
-        force.getX() * resolved.angle.getCos() + force.getY() * resolved.angle.getSin();
+    double forceAlong = force.dot(new Translation2d(1, resolved.angle));
     command(
         resolved,
         DriveConstants.driveFeedforwardVolts(

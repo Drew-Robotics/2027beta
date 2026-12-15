@@ -19,7 +19,6 @@ import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisAccelerations;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.trajectory.TrapezoidProfile;
-import org.wpilib.math.trajectory.TrapezoidProfileSample;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularAcceleration;
@@ -34,31 +33,36 @@ import org.wpilib.units.measure.Time;
 // the feedback sees and not the plan. Everything in and out is field-relative.
 public final class DriveToPoseController {
   public record Config(
-      double linearKp,
-      double thetaKp,
+      Translation translation, Heading heading, Time settleTime, Time timeoutMargin) {}
+
+  // Each axis's feedforward fades from nothing at feedforwardMin to all of it at feedforwardMax,
+  // so the last centimetres and the last degrees are feedback alone. An error resetError from the
+  // profile's own setpoint is not a correction but a different robot, and the profile starts again
+  // from the measurement.
+  public record Translation(
+      double kP,
       LinearVelocity maxVelocity,
       LinearAcceleration maxAcceleration,
-      AngularVelocity maxAngularVelocity,
-      AngularAcceleration maxAngularAcceleration,
-      // The feedforward fades from nothing at the inner radius to all of it at the outer one, so
-      // the last centimetres and the last degrees are feedback alone.
-      Distance linearFeedforwardMin,
-      Distance linearFeedforwardMax,
-      Angle thetaFeedforwardMin,
-      Angle thetaFeedforwardMax,
-      Distance positionTolerance,
-      Angle headingTolerance,
-      Time settleTime,
-      // An error this far from the profile's own setpoint is not a correction but a different
-      // robot, and the profile starts again from the measurement.
-      Distance linearResetError,
-      Angle thetaResetError,
-      Time timeoutMargin) {}
+      Distance feedforwardMin,
+      Distance feedforwardMax,
+      Distance tolerance,
+      Distance resetError) {}
+
+  public record Heading(
+      double kP,
+      AngularVelocity maxVelocity,
+      AngularAcceleration maxAcceleration,
+      Angle feedforwardMin,
+      Angle feedforwardMax,
+      Angle tolerance,
+      Angle resetError) {}
 
   public record Output(ChassisVelocities velocities, ChassisAccelerations accelerations) {}
 
   private static final double PERIOD = Constants.LOOP_PERIOD.in(Seconds);
   private static final TrapezoidProfile.State GOAL = new TrapezoidProfile.State(0, 0);
+
+  private record Setpoint(double position, double velocity, double acceleration, boolean arrived) {}
 
   private final Config config;
   private final TrapezoidProfile.Constraints linearConstraints;
@@ -88,12 +92,12 @@ public final class DriveToPoseController {
     telemetry = log;
     linearConstraints =
         new TrapezoidProfile.Constraints(
-            config.maxVelocity().in(MetersPerSecond),
-            config.maxAcceleration().in(MetersPerSecondPerSecond));
+            config.translation().maxVelocity().in(MetersPerSecond),
+            config.translation().maxAcceleration().in(MetersPerSecondPerSecond));
     thetaConstraints =
         new TrapezoidProfile.Constraints(
-            config.maxAngularVelocity().in(RadiansPerSecond),
-            config.maxAngularAcceleration().in(RadiansPerSecondPerSecond));
+            config.heading().maxVelocity().in(RadiansPerSecond),
+            config.heading().maxAcceleration().in(RadiansPerSecondPerSecond));
   }
 
   public Output calculate(Pose2d current, ChassisVelocities measuredField, Pose2d target) {
@@ -103,7 +107,7 @@ public final class DriveToPoseController {
     // the line flips, and the profile's braking turns into a push away from the target.
     Translation2d direction;
     double distance;
-    double along = toRobot.getX() * lastDirection.getX() + toRobot.getY() * lastDirection.getY();
+    double along = toRobot.dot(lastDirection);
     if ((!started || along > 0) && toRobot.getNorm() > 1e-6) {
       distance = toRobot.getNorm();
       direction = toRobot.div(distance);
@@ -123,12 +127,12 @@ public final class DriveToPoseController {
     }
     boolean reseeded = false;
     if (Math.abs(setpointDistance(target, direction) - distance)
-        > config.linearResetError().in(Meters)) {
+        > config.translation().resetError().in(Meters)) {
       seedTranslation(current, measuredField, direction);
       reseeded = true;
     }
     if (Math.abs(current.getRotation().minus(setpointHeading).getRadians())
-        > config.thetaResetError().in(Radians)) {
+        > config.heading().resetError().in(Radians)) {
       seedHeading(current, measuredField);
       reseeded = true;
     }
@@ -142,44 +146,47 @@ public final class DriveToPoseController {
     // Distance from the target, so the goal is zero and a velocity away from it is positive.
     var linear =
         step(linearConstraints, setpointDistance(target, direction), setpointLinearVelocity);
-    setpointTranslation = target.getTranslation().plus(direction.times(linear.position));
-    setpointLinearVelocity = linear.velocity;
+    setpointTranslation = target.getTranslation().plus(direction.times(linear.position()));
+    setpointLinearVelocity = linear.velocity();
 
     var theta =
         step(
             thetaConstraints,
             setpointHeading.minus(target.getRotation()).getRadians(),
             setpointOmega);
-    setpointHeading = target.getRotation().plus(new Rotation2d(theta.position));
-    setpointOmega = theta.velocity;
+    setpointHeading = target.getRotation().plus(new Rotation2d(theta.position()));
+    setpointOmega = theta.velocity();
 
     double linearScale =
         fade(
             Math.abs(distance),
-            config.linearFeedforwardMin().in(Meters),
-            config.linearFeedforwardMax().in(Meters));
+            config.translation().feedforwardMin().in(Meters),
+            config.translation().feedforwardMax().in(Meters));
     double thetaScale =
         fade(
             Math.abs(headingError),
-            config.thetaFeedforwardMin().in(Radians),
-            config.thetaFeedforwardMax().in(Radians));
+            config.heading().feedforwardMin().in(Radians),
+            config.heading().feedforwardMax().in(Radians));
 
-    double distanceRatio = Math.abs(distance) / config.positionTolerance().in(Meters);
-    double headingRatio = Math.abs(headingError) / config.headingTolerance().in(Radians);
+    double distanceRatio = Math.abs(distance) / config.translation().tolerance().in(Meters);
+    double headingRatio = Math.abs(headingError) / config.heading().tolerance().in(Radians);
     held =
         held
             ? distanceRatio <= 2 && headingRatio <= 2
-            : arrived(linear) && arrived(theta) && distanceRatio <= 1 && headingRatio <= 1;
+            : linear.arrived() && theta.arrived() && distanceRatio <= 1 && headingRatio <= 1;
 
     double speedAway =
-        held ? 0 : linear.velocity * linearScale - config.linearKp() * (distance - linear.position);
+        held
+            ? 0
+            : linear.velocity() * linearScale
+                - config.translation().kP() * (distance - linear.position());
     double omega =
         held
             ? 0
-            : theta.velocity * thetaScale
-                - config.thetaKp() * current.getRotation().minus(setpointHeading).getRadians();
-    double accelerationAway = held ? 0 : linear.acceleration * linearScale;
-    double alpha = held ? 0 : theta.acceleration * thetaScale;
+            : theta.velocity() * thetaScale
+                - config.heading().kP() * current.getRotation().minus(setpointHeading).getRadians();
+    double accelerationAway = held ? 0 : linear.acceleration() * linearScale;
+    double alpha = held ? 0 : theta.acceleration() * thetaScale;
 
     updateSettled(distance, headingError);
     logSetpoint(target, distance, headingError, linear, linearScale);
@@ -194,9 +201,9 @@ public final class DriveToPoseController {
   private boolean jumped(Pose2d current) {
     return lastEstimate != null
         && (current.getTranslation().getDistance(lastEstimate.getTranslation())
-                > config.linearResetError().in(Meters)
+                > config.translation().resetError().in(Meters)
             || Math.abs(current.getRotation().minus(lastEstimate.getRotation()).getRadians())
-                > config.thetaResetError().in(Radians));
+                > config.heading().resetError().in(Radians));
   }
 
   private void replan(Pose2d target, Translation2d direction) {
@@ -227,22 +234,22 @@ public final class DriveToPoseController {
   private double setpointDistance(Pose2d target, Translation2d direction) {
     var offset = setpointTranslation.minus(target.getTranslation());
     double norm = offset.getNorm();
-    return offset.getX() * direction.getX() + offset.getY() * direction.getY() < 0 ? -norm : norm;
+    return offset.dot(direction) < 0 ? -norm : norm;
   }
 
   private static double fade(double error, double min, double max) {
     return Math.clamp((error - min) / (max - min), 0.0, 1.0);
   }
 
-  private static boolean arrived(TrapezoidProfileSample setpoint) {
-    return setpoint.position == 0 && setpoint.velocity == 0;
-  }
-
-  private static TrapezoidProfileSample step(
+  // Arrived when this loop's step reaches the end of the profile.
+  private static Setpoint step(
       TrapezoidProfile.Constraints constraints, double position, double velocity) {
-    return TrapezoidProfile.generate(
-            constraints, new TrapezoidProfile.State(position, velocity), GOAL)
-        .sampleAt(PERIOD);
+    var profile =
+        TrapezoidProfile.generate(
+            constraints, new TrapezoidProfile.State(position, velocity), GOAL);
+    var sample = profile.sampleAt(PERIOD);
+    return new Setpoint(
+        sample.position, sample.velocity, sample.acceleration, profile.duration() <= PERIOD);
   }
 
   // Seeded with the measured velocity along the line, away from the target positive, and moving
@@ -250,8 +257,7 @@ public final class DriveToPoseController {
   private void seedTranslation(
       Pose2d current, ChassisVelocities measuredField, Translation2d direction) {
     setpointTranslation = current.getTranslation();
-    setpointLinearVelocity =
-        measuredField.vx * direction.getX() + measuredField.vy * direction.getY();
+    setpointLinearVelocity = new Translation2d(measuredField.vx, measuredField.vy).dot(direction);
   }
 
   private void seedHeading(Pose2d current, ChassisVelocities measuredField) {
@@ -261,8 +267,8 @@ public final class DriveToPoseController {
 
   private void updateSettled(double distance, double headingError) {
     boolean within =
-        Math.abs(distance) <= config.positionTolerance().in(Meters)
-            && Math.abs(headingError) <= config.headingTolerance().in(Radians);
+        Math.abs(distance) <= config.translation().tolerance().in(Meters)
+            && Math.abs(headingError) <= config.heading().tolerance().in(Radians);
     if (!within) {
       withinToleranceSince = Double.NaN;
     } else if (Double.isNaN(withinToleranceSince)) {
@@ -286,17 +292,14 @@ public final class DriveToPoseController {
   }
 
   private void logSetpoint(
-      Pose2d target,
-      double distance,
-      double headingError,
-      TrapezoidProfileSample linear,
-      double linearScale) {
+      Pose2d target, double distance, double headingError, Setpoint linear, double linearScale) {
     telemetry.log("Target", target, Pose2d.struct);
     telemetry.log("SetpointPose", new Pose2d(setpointTranslation, setpointHeading), Pose2d.struct);
-    telemetry.log("DistanceError", Meters.of(distance - linear.position));
+    // Both errors are to the target; the profile's own setpoint is Distance and SetpointPose.
+    telemetry.log("DistanceError", Meters.of(distance));
     telemetry.log("HeadingError", Radians.of(headingError));
-    telemetry.log("Distance", Meters.of(linear.position));
-    telemetry.log("Velocity", MetersPerSecond.of(linear.velocity));
+    telemetry.log("Distance", Meters.of(linear.position()));
+    telemetry.log("Velocity", MetersPerSecond.of(linear.velocity()));
     telemetry.log("FFScale", linearScale);
   }
 }

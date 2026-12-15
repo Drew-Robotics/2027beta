@@ -153,22 +153,22 @@ class DriveToPoseTest {
     double translationStep =
         Math.hypot(after.vx - before.vx, after.vy - before.vy)
             // What the profile itself changes in one loop.
-            - CONFIG.maxAcceleration().in(MetersPerSecondPerSecond) * LOOP;
+            - CONFIG.translation().maxAcceleration().in(MetersPerSecondPerSecond) * LOOP;
     double jumpMeters = jump.getTranslation().getNorm();
     assertTrue(
-        translationStep <= CONFIG.linearKp() * jumpMeters + 1e-6,
+        translationStep <= CONFIG.translation().kP() * jumpMeters + 1e-6,
         "the command stepped by " + translationStep + " m/s on a " + jumpMeters + " m correction");
     double omegaStep =
         Math.abs(after.omega - before.omega)
-            - CONFIG.maxAngularAcceleration().in(RadiansPerSecondPerSecond) * LOOP;
+            - CONFIG.heading().maxAcceleration().in(RadiansPerSecondPerSecond) * LOOP;
     assertTrue(
-        omegaStep <= CONFIG.thetaKp() * jump.getRotation().getRadians() + 1e-6,
+        omegaStep <= CONFIG.heading().kP() * jump.getRotation().getRadians() + 1e-6,
         "omega stepped by " + omegaStep + " rad/s on a 3 degree correction");
 
     double setpointStep =
         Math.abs(run.setpointDistances.get(at) - run.setpointDistances.get(at - 1));
     assertTrue(
-        setpointStep <= CONFIG.maxVelocity().in(MetersPerSecond) * LOOP + 1e-6,
+        setpointStep <= CONFIG.translation().maxVelocity().in(MetersPerSecond) * LOOP + 1e-6,
         "the profile setpoint jumped " + setpointStep + " m, so the correction re-seeded it");
   }
 
