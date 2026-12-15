@@ -96,6 +96,10 @@ public final class SwerveDriveSim {
   private final double[] supplyCurrents = new double[MODULES * 2];
   private final Wheel[] wheels = new Wheel[MODULES];
 
+  private double externalX;
+  private double externalY;
+  private double externalSecondsLeft;
+
   private double batteryVolts = BatterySim.calculateDefaultBatteryLoadedVoltage();
   private double appliedRailVolts = batteryVolts;
 
@@ -164,6 +168,7 @@ public final class SwerveDriveSim {
       touchDown(i);
     }
     pushChassis(dtSeconds);
+    pushExternally(dtSeconds);
     world.step(dtSeconds);
     readBody();
 
@@ -178,6 +183,26 @@ public final class SwerveDriveSim {
       turnModule(i, dtSeconds);
     }
     return moduleStates();
+  }
+
+  // Newtons in the field frame, level, at the centre of mass, for the next `seconds` of updates: a
+  // defender, or a wall that is not on the field. It replaces any push still running.
+  public void applyExternalForce(double fx, double fy, double seconds) {
+    externalX = fx;
+    externalY = fy;
+    externalSecondsLeft = seconds;
+  }
+
+  private boolean pushedExternally() {
+    return externalSecondsLeft > 0;
+  }
+
+  private void pushExternally(double dt) {
+    if (!pushedExternally()) {
+      return;
+    }
+    world.push(externalX, externalY, 0, centreOfMass[0], centreOfMass[1], centreOfMass[2]);
+    externalSecondsLeft -= dt;
   }
 
   public SimModuleState[] moduleStates() {
@@ -510,8 +535,9 @@ public final class SwerveDriveSim {
   // Each row's velocity at the end of the sub-step if the tyres pushed along nothing: gravity and
   // the wheel loads still act.
   private double[] freeVelocities(double dt) {
-    double forceX = 0;
-    double forceY = 0;
+    // The tyres hold against an outside push in the same solve, not one sub-step after it lands.
+    double forceX = pushedExternally() ? externalX : 0;
+    double forceY = pushedExternally() ? externalY : 0;
     double forceZ = -mass * JoltWorld.GRAVITY;
     double yawTorque = 0;
     for (var wheel : wheels) {
