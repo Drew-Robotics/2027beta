@@ -199,8 +199,7 @@ final class SwerveModule {
     // is commanded in. Reading the sensor twice can straddle the 90-degree optimise boundary and
     // leave the feedforward pushing against the setpoint.
     var resolved = resolve(target);
-    double forceAlong =
-        force.getX() * resolved.angle.getCos() + force.getY() * resolved.angle.getSin();
+    double forceAlong = force.dot(new Translation2d(1, resolved.angle));
     command(
         resolved,
         DriveConstants.driveFeedforwardVolts(
@@ -457,6 +456,7 @@ final class SwerveModule {
     moduleLog.log("DriveOutput", driveMotor.getAppliedOutput().get());
     moduleLog.log("DriveCurrent", Amps.of(driveMotor.getOutputCurrent().get()));
     moduleLog.log("DriveTemp", Celsius.of(driveMotor.getMotorTemperature().get()));
+    moduleLog.log("DriveFeedforward", Volts.of(driveArbFeedforwardVolts));
     moduleLog.log("SteerSetpoint", desired.angle.getMeasure());
     moduleLog.log("SteerAngle", getAngle().getMeasure());
     // The seed against what it seeded: the two disagreeing by more than the reduction's backlash

@@ -12,6 +12,7 @@ import static org.wpilib.units.Units.KilogramSquareMeters;
 import static org.wpilib.units.Units.Kilograms;
 import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.MetersPerSecond;
+import static org.wpilib.units.Units.MetersPerSecondPerSecond;
 import static org.wpilib.units.Units.Milliseconds;
 import static org.wpilib.units.Units.NewtonMeters;
 import static org.wpilib.units.Units.Pounds;
@@ -225,6 +226,25 @@ public final class DriveConstants {
   // chosen: over their plotted range this reproduces it to within the width of their line.
   public static final double DRIVER_CURVE_WIDTH = 0.35;
 
+  // Teleop's heading hold: omega = kP * error - kD * yaw rate, per second and per (rad/s). 6328's
+  // gains, which they run on a drive base of this size.
+  public static final double HEADING_HOLD_KP = 6.0;
+  public static final double HEADING_HOLD_KD = 0.05;
+
+  // A quarter of full right stick, so a hold that has gone wrong cannot spin the robot the way a
+  // driver can.
+  public static final AngularVelocity HEADING_HOLD_MAX_OMEGA = DRIVER_MAX_ANGULAR_VELOCITY.div(4);
+
+  // How far the target may sit from the measured heading. A hit that turns the robot further drags
+  // the target with it, so the hold gives way to a shove instead of swinging back through it.
+  // 971's width.
+  public static final Angle HEADING_HOLD_CLIP = Radians.of(0.1);
+
+  // After the right stick is released, the heading is captured once the robot turns slower than
+  // this, or once the timeout has passed, whichever is first. 254's numbers.
+  public static final AngularVelocity HEADING_HOLD_CAPTURE_RATE = DegreesPerSecond.of(10);
+  public static final Time HEADING_HOLD_CAPTURE_TIMEOUT = Seconds.of(0.25);
+
   // A SPARK told to apply a voltage holds it against battery sag, so the driver's stick means the
   // same wheel speed at the end of a match as at the start.
   public static final Voltage NOMINAL_VOLTAGE = Volts.of(12);
@@ -234,10 +254,17 @@ public final class DriveConstants {
   // measures the drift.
   public static final Matrix<N4, N1> STATE_STD_DEVS = VecBuilder.fill(0.1, 0.1, 0.1, 0.1);
 
-  // SwerveDrivePoseEstimator3d keeps its own 1.5 s of odometry and drops anything older, and its
-  // BUFFER_DURATION is private so this cannot be read off it. Shorter here is a second staleness
-  // cutoff carrying a different number from the one the estimator enforces.
-  public static final Time YAW_RATE_HISTORY = Seconds.of(1.5);
+  // A wheel this far from the rigid-body fit of the other three is slipping: three times the
+  // simulated FigureEight's quiet p99.9 of 0.040 m/s. [unverified] on carpet; see ADR 0020.
+  public static final LinearVelocity SLIP_RESIDUAL_LIMIT = MetersPerSecond.of(0.12);
+  // Robot loops: 10 ms to flag, and held 5 ms after the wheel agrees again.
+  public static final int SLIP_ONSET_CYCLES = 2;
+  public static final int SLIP_HOLD_CYCLES = 1;
+
+  // PoseEstimator3d keeps 1.5 s of odometry and drops a measurement captured longer ago, and its
+  // BUFFER_DURATION is private so this cannot be read off it. The yaw-rate history and the
+  // replay window both cover exactly this; a shorter one is a second staleness cutoff.
+  public static final Time ESTIMATOR_BUFFER = Seconds.of(1.5);
 
   // A pose estimator tuned against a gyro that never wanders is tuned against a robot that does
   // not exist. Roughly a degree a minute, which is the order a Pigeon2 drifts at.
@@ -329,9 +356,41 @@ public final class DriveConstants {
   // Metres per second of correction per metre of error, and radians per second per radian. No path
   // has been driven on a chassis; the gains are a starting point that a bring-up replaces, and the
   // margin is the worst settling time the simulated paths take past their own duration, rounded up.
+  // The pause is ADR 0011's.
   public static final HolonomicPathFollower.Config PATH_FOLLOWER =
       new HolonomicPathFollower.Config(
-          5.0, 5.0, 5.0, Meters.of(0.05), Degrees.of(2), Seconds.of(2));
+          5.0,
+          5.0,
+          5.0,
+          Meters.of(0.05),
+          Degrees.of(2),
+          Seconds.of(2),
+          new HolonomicPathFollower.Pause(
+              Meters.of(0.25), Seconds.of(0.1), Meters.of(0.10), Seconds.of(3)));
+
+  // The limits sit well under MAX_VELOCITY, which is the nameplate, so the profile plans nothing
+  // the chassis cannot do with a spin on top. The gains are a starting point: nothing has been
+  // aligned on a chassis. The tolerances and the 5 mm feedforward fade are ADR 0021's.
+  public static final DriveToPoseController.Config DRIVE_TO_POSE =
+      new DriveToPoseController.Config(
+          new DriveToPoseController.Translation(
+              8.0,
+              MetersPerSecond.of(3.5),
+              MetersPerSecondPerSecond.of(3),
+              Meters.of(0),
+              Meters.of(0.005),
+              Meters.of(0.01),
+              Meters.of(0.3)),
+          new DriveToPoseController.Heading(
+              5.0,
+              RadiansPerSecond.of(6),
+              RadiansPerSecondPerSecond.of(15),
+              Degrees.of(0.5),
+              Degrees.of(3),
+              Degrees.of(0.5),
+              Degrees.of(15)),
+          Seconds.of(0.1),
+          Seconds.of(1));
 
   public record DriveMotorGains(double kP, double kS, double kV) {}
 

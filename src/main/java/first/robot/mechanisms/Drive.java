@@ -5,6 +5,7 @@
 package first.robot.mechanisms;
 
 import static org.wpilib.units.Units.Degrees;
+import static org.wpilib.units.Units.Kilograms;
 import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.MetersPerSecond;
 import static org.wpilib.units.Units.Radians;
@@ -27,11 +28,11 @@ import first.robot.DriveConstants;
 import first.robot.DriveConstants.DriveConfig;
 import first.robot.DriveConstants.ModuleGains;
 import first.robot.DriveConstants.SwerveModuleConfig;
+import first.robot.DriveToPoseController;
 import first.robot.FieldConstants;
 import first.robot.Hardware;
 import first.robot.HolonomicPathFollower;
 import first.robot.PlannedPath;
-import first.robot.WheelForces;
 import first.robot.sim.CameraView;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SwerveDriveSim;
@@ -39,6 +40,7 @@ import first.robot.sim.TagSighting;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -59,8 +61,10 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.interpolation.TimeInterpolatableBuffer;
+import org.wpilib.math.kinematics.ChassisAccelerations;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
+import org.wpilib.math.kinematics.SwerveModuleAcceleration;
 import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
 import org.wpilib.simulation.SystemcoreSim;
@@ -70,6 +74,7 @@ import org.wpilib.system.Timer;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
+import org.wpilib.units.measure.Time;
 import org.wpilib.units.measure.Voltage;
 import org.wpilib.util.function.BooleanConsumer;
 
@@ -79,6 +84,13 @@ public class Drive implements Mechanism {
   private static final int SUB_STEPS =
       (int) Math.round(Constants.LOOP_PERIOD.in(Seconds) / SUB_STEP);
   private static final int PHOENIX_ATTEMPTS = 5;
+  // The step the sim Pigeon's yaw moves in: 360/2^17 degrees.
+  private static final double PIGEON_YAW_LSB = 2 * Math.PI / (1 << 17);
+
+  private record GyroSample(Angle yaw, Angle pitch, Angle roll, AngularVelocity yawRate) {
+    static final GyroSample ZERO =
+        new GyroSample(Radians.zero(), Radians.zero(), Radians.zero(), RadiansPerSecond.zero());
+  }
 
   private final SwerveModule[] modules = new SwerveModule[MODULES];
   private final SwerveDriveKinematics kinematics;
@@ -89,21 +101,24 @@ public class Drive implements Mechanism {
   private final TelemetryTable moduleLog;
   private final TelemetryTable odometryLog;
   private final TelemetryTable followingLog;
+  private final TelemetryTable driveToPoseLog;
   private final TelemetryTable alignmentLog;
   private final TelemetryTable characterisationLog;
   private final TelemetryTable autoLog;
   private final TelemetryTable simLog;
+  private final TelemetryTable headingHoldLog;
   private final Scheduler scheduler;
   private final SysIdRoutine driveCharacterisation;
   private final SysIdRoutine steerCharacterisation;
   private final SysIdRoutine rotationCharacterisation;
   private final Rotation2d[] spinAzimuths = new Rotation2d[MODULES];
   private final TimeInterpolatableBuffer<Double> yawRateHistory =
-      TimeInterpolatableBuffer.createDoubleBuffer(DriveConstants.YAW_RATE_HISTORY.in(Seconds));
+      TimeInterpolatableBuffer.createDoubleBuffer(DriveConstants.ESTIMATOR_BUFFER.in(Seconds));
 
   private ChassisVelocities desiredVelocities = new ChassisVelocities();
   private ModuleGains gains;
   private boolean pathTimedOut;
+  private boolean driveToPoseTimedOut;
   private String alignmentPath = "";
   private boolean alignmentMirrored;
   private Rotation2d[] alignmentAngles;
@@ -119,6 +134,9 @@ public class Drive implements Mechanism {
   private final SparkOutputSim[] driveOutputSims = new SparkOutputSim[MODULES];
   private final SparkOutputSim[] steerOutputSims = new SparkOutputSim[MODULES];
   private final Pigeon2SimState gyroSim;
+  // What the sim gyro answers with: the last values updateSim wrote. The Pigeon's sim state
+  // publishes on Phoenix's own wall-clock thread, so two reads in one loop could disagree.
+  private GyroSample simGyro = GyroSample.ZERO;
   private Angle simDrift;
   private Angle simYaw;
   private Rotation2d lastTrueRotation;
@@ -143,8 +161,10 @@ public class Drive implements Mechanism {
     moduleLog = log.getTable("Modules");
     odometryLog = log.getTable("Odometry");
     followingLog = log.getTable("Following");
+    driveToPoseLog = log.getTable("DriveToPose");
     alignmentLog = log.getTable("StartAlignment");
     characterisationLog = log.getTable("Characterisation");
+    headingHoldLog = log.getTable("HeadingHold");
 
     gains = DriveConstants.gains();
     var corners = corners(config);
@@ -217,6 +237,7 @@ public class Drive implements Mechanism {
       physics.resetPose(
           new Pose2d(0, 0, FieldConstants.facingAwayFromDriver(FieldConstants.onRed())));
       gyroSim = gyro.getSimState();
+      simGyro = GyroSample.ZERO;
       simDrift = Radians.zero();
       simYaw = Radians.zero();
       lastTrueRotation = physics.truePose().toPose2d().getRotation();
@@ -290,17 +311,13 @@ public class Drive implements Mechanism {
 
           var follower =
               new HolonomicPathFollower(
-                  path.trajectory(),
-                  pose,
-                  Timer::getTimestamp,
-                  DriveConstants.PATH_FOLLOWER,
-                  followingLog);
+                  path, pose, Timer::getTimestamp, DriveConstants.PATH_FOLLOWER, followingLog);
           autoLog.log("PlannedPath", follower.plannedPath(), Pose2d.struct);
 
-          coroutine.fork(drivePlanned(follower, path.forces()));
-          var result = coroutine.waitUntil(follower::isFinished, follower.timeout());
-          pathTimedOut = result.timedOut();
-          followingLog.log("TimedOut", result.timedOut());
+          coroutine.fork(drivePlanned(follower));
+          coroutine.waitUntil(follower::isFinished);
+          pathTimedOut = follower.timedOut();
+          followingLog.log("TimedOut", pathTimedOut);
         })
         .whenCanceled(this::stopModules)
         .named("Drive.FollowPath[" + pathName + "]");
@@ -309,26 +326,84 @@ public class Drive implements Mechanism {
   // The estimator's heading, not the driver's. A follower whose error is measured against the
   // estimate has to be converted back in that same frame; driverControl stays off it so a driver's
   // forward does not jump when a vision update moves the estimate.
-  private Command drivePlanned(HolonomicPathFollower follower, WheelForces forces) {
+  private Command drivePlanned(HolonomicPathFollower follower) {
     return run(coroutine -> {
           while (true) {
             var heading = pose.get().getRotation();
-            var velocities = follower.nextFieldRelativeVelocities().toRobotRelative(heading);
-            var accelerations = follower.currentAcceleration().toRobotRelative(heading);
-            double seconds = follower.setpointSeconds();
-            var states = moduleTargets(velocities);
-            // The two-argument form, always: toWheelAccelerations hardcodes omega = 0 and drops
-            // the centripetal term, which dominates during exactly the manoeuvre this is for.
-            var moduleAccelerations =
-                kinematics.toSwerveModuleAccelerations(accelerations, velocities.omega);
-            for (int i = 0; i < MODULES; i++) {
-              modules[i].setTarget(states[i], moduleAccelerations[i], forces.at(seconds, i));
-            }
+            setClosedLoopTargets(
+                follower.nextFieldRelativeVelocities().toRobotRelative(heading),
+                follower.currentAcceleration().toRobotRelative(heading),
+                (i, acceleration) -> follower.currentWheelForce(i));
             coroutine.yield();
           }
         })
         .whenCanceled(this::stopModules)
         .named("Drive.DrivePlanned");
+  }
+
+  // Robot-relative. The two-argument form, always: toWheelAccelerations hardcodes omega = 0 and
+  // drops the centripetal term, which dominates during exactly the manoeuvres this is for.
+  private void setClosedLoopTargets(
+      ChassisVelocities velocities,
+      ChassisAccelerations accelerations,
+      BiFunction<Integer, SwerveModuleAcceleration, Translation2d> force) {
+    var states = moduleTargets(velocities);
+    var moduleAccelerations =
+        kinematics.toSwerveModuleAccelerations(accelerations, velocities.omega);
+    for (int i = 0; i < MODULES; i++) {
+      modules[i].setTarget(
+          states[i], moduleAccelerations[i], force.apply(i, moduleAccelerations[i]));
+    }
+  }
+
+  // Drives to the pose and ends once it has settled there, or on a timeout, which it reports
+  // through lastDriveToPoseTimedOut() rather than by throwing. Alliance flipping is the caller's.
+  public Command driveToPose(Supplier<Pose2d> target) {
+    return toPose(target, true).named("Drive.DriveToPose");
+  }
+
+  // The same, but holds the pose until cancelled: for a teleop whileTrue.
+  public Command holdPose(Supplier<Pose2d> target) {
+    return toPose(target, false).named("Drive.HoldPose");
+  }
+
+  // Closed loop on the estimator's heading, like drivePlanned, even under a teleop binding: this
+  // is a controller holding a pose, not a driver's stick (ADR 0017).
+  private NeedsNameBuilderStage toPose(Supplier<Pose2d> target, boolean endWhenSettled) {
+    return run(coroutine -> {
+          driveToPoseTimedOut = false;
+          driveToPoseLog.log("TimedOut", false);
+          var controller =
+              new DriveToPoseController(
+                  DriveConstants.DRIVE_TO_POSE, Timer::getTimestamp, driveToPoseLog);
+          boolean done = false;
+          while (!done) {
+            var current = pose.get();
+            var heading = current.getRotation();
+            var output =
+                controller.calculate(
+                    current, getMeasuredVelocities().toFieldRelative(heading), target.get());
+            setClosedLoopTargets(
+                output.velocities().toRobotRelative(heading),
+                output.accelerations().toRobotRelative(heading),
+                (i, acceleration) -> quarterMassForce(acceleration));
+            boolean settled = controller.isSettled();
+            driveToPoseTimedOut = endWhenSettled && !settled && controller.timedOut();
+            done = endWhenSettled && (settled || driveToPoseTimedOut);
+            coroutine.yield();
+          }
+          driveToPoseLog.log("TimedOut", driveToPoseTimedOut);
+          stopModules();
+        })
+        .whenCanceled(this::stopModules);
+  }
+
+  // No planner ran, so there is no wheel force: each wheel is given a quarter of the robot to
+  // accelerate, which is the one-kA-for-every-wheel model a profile assumes.
+  private static Translation2d quarterMassForce(SwerveModuleAcceleration acceleration) {
+    return new Translation2d(
+        acceleration.acceleration * DriveConstants.ROBOT_MASS.in(Kilograms) / MODULES,
+        acceleration.angle);
   }
 
   // Where each module points as the path first moves, robot-relative. The first sample is a
@@ -557,8 +632,8 @@ public class Drive implements Mechanism {
     var module = modules[DriveConstants.CHARACTERISED_MODULE];
     log.motor(module.getName())
         .voltage(module.getDriveAppliedVoltage())
-        .angularPosition(gyro.getYaw().getValue())
-        .angularVelocity(gyro.getAngularVelocityZWorld().getValue());
+        .angularPosition(gyroYaw())
+        .angularVelocity(gyroYawRate());
   }
 
   // Forward is counter-clockwise, the sign every omega in this project carries.
@@ -582,13 +657,13 @@ public class Drive implements Mechanism {
             coroutine.yield();
           }
 
-          var startYaw = gyro.getYaw().getValue();
+          var startYaw = gyroYaw();
           var startTravel = wheelTravel();
 
           while (true) {
             setVelocities(new ChassisVelocities(0, 0, omega.calculate(target)));
 
-            var turned = gyro.getYaw().getValue().minus(startYaw);
+            var turned = gyroYaw().minus(startYaw);
             double rolled = averageRoll(startTravel);
             characterisationLog.log("WheelRadiusYaw", turned);
             characterisationLog.log("WheelRadiusRoll", Radians.of(rolled));
@@ -661,15 +736,66 @@ public class Drive implements Mechanism {
     // Read every loop: the alliance arrives after the Driver Station does, and latching it at
     // construction hands a red driver blue controls for the whole match.
     return run(coroutine -> {
+          // A local, so a cancel clears it and an auto's heading is never carried into teleop.
+          var hold = new HeadingHold();
           while (true) {
-            setOpenLoopVelocities(
-                driverVelocities(driver, FieldConstants.onRed())
-                    .toRobotRelative(driverHeading.get()));
+            driveHoldingHeading(
+                hold, driverVelocities(driver, FieldConstants.onRed()), driverHeading.get());
             coroutine.yield();
           }
         })
-        .whenCanceled(this::stopModules)
+        .whenCanceled(
+            () -> {
+              stopModules();
+              headingHoldLog.log("Active", false);
+              headingHoldLog.log("Omega", RadiansPerSecond.zero());
+            })
         .named("Drive.DriverControl");
+  }
+
+  // One loop of driverControl, open to a test that has no gamepad to hand it.
+  void driveHoldingHeading(
+      HeadingHold hold, ChassisVelocities fieldVelocities, Rotation2d driverHeading) {
+    var yaw = getGyroOrientation().toRotation2d();
+    var velocities =
+        teleopVelocities(
+            hold,
+            fieldVelocities,
+            yaw,
+            gyroYawRate().in(RadiansPerSecond),
+            driverHeading,
+            Timer.getTimestamp());
+    setOpenLoopVelocities(velocities);
+
+    var target = hold.isActive() ? Rotation2d.fromRadians(hold.target()) : yaw;
+    headingHoldLog.log("Active", hold.isActive());
+    headingHoldLog.log("Target", target, Rotation2d.struct);
+    headingHoldLog.log("DriverTarget", target.plus(driverHeading.minus(yaw)), Rotation2d.struct);
+    headingHoldLog.log("Error", target.minus(yaw).getMeasure());
+    headingHoldLog.log(
+        "Omega",
+        RadiansPerSecond.of(hold.isActive() ? velocities.omega - fieldVelocities.omega : 0));
+  }
+
+  // Robot-relative. The hold's omega joins the driver's before the wheels are desaturated, so a
+  // full translation leaves it a share rather than none.
+  static ChassisVelocities teleopVelocities(
+      HeadingHold hold,
+      ChassisVelocities fieldVelocities,
+      Rotation2d gyroYaw,
+      double yawRateRadPerSec,
+      Rotation2d driverHeading,
+      double nowSeconds) {
+    double omega =
+        hold.update(
+            gyroYaw.getRadians(),
+            yawRateRadPerSec,
+            fieldVelocities.vx != 0 || fieldVelocities.vy != 0,
+            fieldVelocities.omega != 0,
+            nowSeconds);
+    return new ChassisVelocities(
+            fieldVelocities.vx, fieldVelocities.vy, fieldVelocities.omega + omega)
+        .toRobotRelative(driverHeading);
   }
 
   private NeedsNameBuilderStage robotRelative(
@@ -758,12 +884,27 @@ public class Drive implements Mechanism {
     return pathTimedOut;
   }
 
+  public boolean lastDriveToPoseTimedOut() {
+    return driveToPoseTimedOut;
+  }
+
   public Rotation3d getGyroOrientation() {
+    if (physics != null) {
+      return new Rotation3d(simGyro.roll(), simGyro.pitch(), simGyro.yaw());
+    }
     // Not Pigeon2.getRotation3d(): through 26.50.0-alpha-1 nothing drives the four quaternion
     // signals it reads in simulation, so it answers identity there for ever. Yaw, pitch and roll
     // are driven, and are the same three numbers.
     return new Rotation3d(
         gyro.getRoll().getValue(), gyro.getPitch().getValue(), gyro.getYaw().getValue());
+  }
+
+  private Angle gyroYaw() {
+    return physics != null ? simGyro.yaw() : gyro.getYaw().getValue();
+  }
+
+  private AngularVelocity gyroYawRate() {
+    return physics != null ? simGyro.yawRate() : gyro.getAngularVelocityZWorld().getValue();
   }
 
   // The steer encoders carry the azimuth and the absolute sensors carry the truth, so the two are
@@ -781,7 +922,7 @@ public class Drive implements Mechanism {
         // something replaces the time base, and a fail-closed gate rejects every frame in silence.
         Timer.getMonotonicTimestamp(),
         // The buffer holds rad/s; the Pigeon signal reports deg/s.
-        gyro.getAngularVelocityZWorld().getValue().in(RadiansPerSecond));
+        gyroYawRate().in(RadiansPerSecond));
   }
 
   public Optional<AngularVelocity> maxAbsYawRate(double startTime, double endTime) {
@@ -858,8 +999,17 @@ public class Drive implements Mechanism {
     lastTrueRotation = pose.getRotation();
   }
 
+  // Does nothing on a robot. A field-frame force at a robot-relative point, as something hitting
+  // it.
+  public void shoveInSim(double fxNewtons, double fyNewtons, Translation2d at, Time duration) {
+    if (physics != null) {
+      physics.applyExternalForce(fxNewtons, fyNewtons, at.getX(), at.getY(), duration.in(Seconds));
+    }
+  }
+
   public void simulationStart() {
     simYaw = Radians.zero();
+    simGyro = GyroSample.ZERO;
     lastTrueRotation = physics.truePose().toPose2d().getRotation();
     // setYaw's offset is integrated on top of whatever setRawYaw writes, by design, so zeroing
     // one leaves the other's offset in every reading with nothing in the log to show it.
@@ -957,10 +1107,19 @@ public class Drive implements Mechanism {
     simYaw = simYaw.plus(trueRotation.minus(lastTrueRotation).getMeasure());
     lastTrueRotation = trueRotation;
     simDrift = simDrift.plus(DriveConstants.GYRO_SIM_DRIFT.times(Constants.LOOP_PERIOD));
-    retry(() -> gyroSim.setRawYaw(simYaw.plus(simDrift)));
-    retry(() -> gyroSim.setAngularVelocityZ(RadiansPerSecond.of(physics.trueVelocity().omega)));
+    var yaw = simYaw.plus(simDrift);
+    var yawRate = RadiansPerSecond.of(physics.trueVelocity().omega);
     // WPILib's sign, nose-up negative; the Pigeon's own is unchecked.
     var attitude = physics.trueAttitude();
+    simGyro =
+        new GyroSample(
+            Radians.of(Math.round(yaw.in(Radians) / PIGEON_YAW_LSB) * PIGEON_YAW_LSB),
+            attitude.getMeasureY(),
+            attitude.getMeasureX(),
+            yawRate);
+    // Still written, for anything outside this class that looks at the device.
+    retry(() -> gyroSim.setRawYaw(yaw));
+    retry(() -> gyroSim.setAngularVelocityZ(yawRate));
     retry(() -> gyroSim.setPitch(attitude.getMeasureY()));
     retry(() -> gyroSim.setRoll(attitude.getMeasureX()));
 

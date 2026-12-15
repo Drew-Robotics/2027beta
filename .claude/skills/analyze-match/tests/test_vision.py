@@ -78,6 +78,21 @@ class Measurements(unittest.TestCase):
         self.assertEqual("Spinning", got[1].reason)
         self.assertAlmostEqual(1.97, got[1].capture_seconds)
 
+    # A single-tag frame with no heading to solve with has a verdict but no pose.
+    def test_a_verdict_without_a_pose_does_not_shift_the_columns(self):
+        w = Writer()
+        cam = CAMERAS + "front/"
+        for t, x, reason in ((1.0, 1.0, ""), (1.5, None, "NoHeadingHistory"), (2.0, 2.0, "")):
+            if x is not None:
+                w.pose(cam + "Measurement", t, (x, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0))
+                w.double(cam + "Timestamp", t, t - 0.03)
+            w.doubles(cam + "StdDevs", t, [x or 9.0, 0.2, 0.4, 0.5])
+            w.boolean(cam + "Accepted", t, reason == "")
+            w.string(cam + "Reason", t, reason)
+        got = read(w).measurements("front")
+        self.assertEqual([1.0, 2.0], [m.pose[0] for m in got])
+        self.assertEqual([1.0, 2.0], [m.std_devs[0] for m in got])
+
 
 class Tracks(unittest.TestCase):
     def test_a_track_is_its_xy_in_order(self):

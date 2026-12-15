@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.wpilib.internal.UnitTelemetry;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisAccelerations;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.trajectory.HolonomicSample;
@@ -32,9 +33,24 @@ class HolonomicPathFollowerTest {
   private static final double SPEED = 1.0;
   private static final double LENGTH = 2.0;
 
+  private static final double PAUSE_ABOVE = 0.25;
+  private static final double PAUSE_AFTER = 0.1;
+  private static final double RESUME_BELOW = 0.10;
+  private static final double PAUSE_CAP = 2.0;
   private static final HolonomicPathFollower.Config CONFIG =
       new HolonomicPathFollower.Config(
-          5.0, 5.0, 5.0, Meters.of(0.05), Degrees.of(2), Seconds.of(1));
+          5.0,
+          5.0,
+          5.0,
+          Meters.of(0.05),
+          Degrees.of(2),
+          Seconds.of(1),
+          new HolonomicPathFollower.Pause(
+              Meters.of(PAUSE_ABOVE),
+              Seconds.of(PAUSE_AFTER),
+              Meters.of(RESUME_BELOW),
+              Seconds.of(PAUSE_CAP)));
+  private static final Translation2d WHEEL_PUSH = new Translation2d(12, -3);
 
   private MockTelemetryBackend backend;
   private TelemetryTable log;
@@ -77,7 +93,34 @@ class HolonomicPathFollowerTest {
   }
 
   private HolonomicPathFollower follower(HolonomicTrajectory trajectory) {
-    return new HolonomicPathFollower(trajectory, () -> pose, () -> now, CONFIG, log);
+    return follower(trajectory, CONFIG);
+  }
+
+  private HolonomicPathFollower follower(
+      HolonomicTrajectory trajectory, HolonomicPathFollower.Config config) {
+    var push = new Translation2d[] {WHEEL_PUSH, WHEEL_PUSH, WHEEL_PUSH, WHEEL_PUSH};
+    var forces =
+        new WheelForces(
+            new double[] {0, trajectory.duration()}, new Translation2d[][] {push, push});
+    return new HolonomicPathFollower(
+        new PlannedPath(trajectory, forces), () -> pose, () -> now, config, log);
+  }
+
+  // Half a metre to the side of a path that has not moved, at every step from zero to the time.
+  private HolonomicPathFollower pausedAt(double seconds) {
+    var follower = follower(straightAlongX(Rotation2d.ZERO));
+    pose = new Pose2d(0, 0.5, Rotation2d.ZERO);
+    for (now = 0; now <= seconds + 1e-9; now += 0.05) {
+      pose = new Pose2d(Math.min(now, seconds) * SPEED, 0.5, Rotation2d.ZERO);
+      follower.nextFieldRelativeVelocities();
+    }
+    now -= 0.05;
+    assertTrue(follower.isPaused(), "half a metre off the path for its whole debounce");
+    return follower;
+  }
+
+  private boolean pausedLogged() {
+    return backend.getLastValue("/Paused", Boolean.class);
   }
 
   @Test
@@ -120,7 +163,7 @@ class HolonomicPathFollowerTest {
     var follower = follower(straightAlongX(Rotation2d.ZERO));
     pose = new Pose2d(0.5, 0, Rotation2d.ZERO);
 
-    now = LENGTH / SPEED + 1;
+    now = LENGTH / SPEED + 0.5;
 
     assertFalse(follower.isFinished(), "a robot half a path short of the end reported done");
 
@@ -137,13 +180,201 @@ class HolonomicPathFollowerTest {
   }
 
   @Test
-  void theTimeoutIsAMarginOverTheTrajectoryDurationRatherThanAnAbsolute() {
+  void aPathThatRunsOutItsMarginUnfinishedTimesOut() {
     var follower = follower(straightAlongX(Rotation2d.ZERO));
+    pose = new Pose2d(LENGTH - 0.2, 0, Rotation2d.ZERO);
+    now = LENGTH / SPEED + CONFIG.timeoutMargin().in(Seconds) - 0.01;
+    assertFalse(follower.isFinished(), "timed out before its margin was up");
 
-    assertEquals(
-        LENGTH / SPEED + CONFIG.timeoutMargin().in(Seconds),
-        follower.timeout().in(Seconds),
-        TOLERANCE);
+    now += 0.02;
+
+    assertTrue(follower.isFinished(), "a path past its margin was still running");
+    assertTrue(follower.timedOut(), "a path that gave up short did not say it timed out");
+  }
+
+  @Test
+  void aPathThatReachesItsEndHasNotTimedOut() {
+    var follower = follower(straightAlongX(Rotation2d.ZERO));
+    pose = new Pose2d(LENGTH, 0, Rotation2d.ZERO);
+    now = LENGTH / SPEED + 5;
+
+    assertTrue(follower.isFinished());
+    assertFalse(follower.timedOut());
+  }
+
+  @Test
+  void anErrorShorterThanTheDebounceDoesNotPause() {
+    var follower = follower(straightAlongX(Rotation2d.ZERO));
+    pose = new Pose2d(0, 0.5, Rotation2d.ZERO);
+    follower.nextFieldRelativeVelocities();
+    now = 0.05;
+    pose = new Pose2d(0.05, 0, Rotation2d.ZERO);
+    follower.nextFieldRelativeVelocities();
+    now = 0.10;
+    pose = new Pose2d(0.10, 0.5, Rotation2d.ZERO);
+    follower.nextFieldRelativeVelocities();
+    now = 0.15;
+    pose = new Pose2d(0.15, 0.5, Rotation2d.ZERO);
+    follower.nextFieldRelativeVelocities();
+
+    assertFalse(follower.isPaused(), "paused on an error only 0.05 s old");
+    assertFalse(pausedLogged());
+    assertEquals(0.15, follower.setpointSeconds(), TOLERANCE);
+  }
+
+  @Test
+  void theTrackingErrorIsTheDistanceFromTheSampleWhateverItsDirection() {
+    var follower = follower(straightAlongX(Rotation2d.ZERO));
+    pose = new Pose2d(-0.3, 0.4, Rotation2d.ZERO);
+
+    follower.nextFieldRelativeVelocities();
+
+    assertEquals(0.5, backend.getLastValue("/TrackingError", Double.class), TOLERANCE);
+  }
+
+  @Test
+  void aRobotPinnedHeadOnPausesAsWellAsOneKnockedSideways() {
+    var follower = follower(straightAlongX(Rotation2d.ZERO));
+    pose = Pose2d.ZERO;
+    for (now = 0; now <= 0.5; now += 0.05) {
+      follower.nextFieldRelativeVelocities();
+    }
+
+    assertTrue(follower.isPaused(), "a robot standing still half a metre behind did not pause");
+  }
+
+  @Test
+  void oncePausedTheSetpointStaysWhereThePauseBegan() {
+    var follower = pausedAt(0.1);
+    double frozen = follower.setpointSeconds();
+
+    now = 1.5;
+    follower.nextFieldRelativeVelocities();
+
+    assertEquals(frozen, follower.setpointSeconds(), TOLERANCE);
+    assertTrue(pausedLogged());
+    assertEquals(frozen, backend.getLastValue("/PathSeconds", Double.class), TOLERANCE);
+    assertEquals(1.4, backend.getLastValue("/PausedSeconds", Double.class), 1e-6);
+  }
+
+  @Test
+  void theClockResumesOnlyOnceTheRobotIsBackWithinTheResumeDistance() {
+    var follower = pausedAt(0.1);
+    double frozen = follower.setpointSeconds();
+    var sample = new Pose2d(frozen * SPEED, 0, Rotation2d.ZERO);
+
+    now = 0.5;
+    pose = new Pose2d(sample.getX(), 0.15, Rotation2d.ZERO);
+    follower.nextFieldRelativeVelocities();
+    assertTrue(follower.isPaused(), "resumed between the two thresholds");
+
+    now = 0.6;
+    pose = new Pose2d(sample.getX(), 0.05, Rotation2d.ZERO);
+    follower.nextFieldRelativeVelocities();
+    assertFalse(follower.isPaused(), "still paused within the resume distance");
+
+    now = 0.7;
+    follower.nextFieldRelativeVelocities();
+    assertEquals(frozen + 0.1, follower.setpointSeconds(), 1e-6);
+  }
+
+  @Test
+  void whilePausedOnlyTheCorrectionIsCommanded() {
+    var moving =
+        new HolonomicTrajectory(
+            List.of(
+                new HolonomicSample(
+                    0,
+                    Pose2d.ZERO,
+                    new ChassisVelocities(1, 0, 0.5),
+                    new ChassisAccelerations(2.5, 0, 0.75)),
+                new HolonomicSample(
+                    2,
+                    new Pose2d(7, 0, Rotation2d.fromRadians(2.5)),
+                    new ChassisVelocities(6, 0, 2),
+                    new ChassisAccelerations(2.5, 0, 0.75))));
+    var follower = follower(moving);
+    pose = new Pose2d(0, 0.5, Rotation2d.ZERO);
+    follower.nextFieldRelativeVelocities();
+    now = 0.1;
+    follower.nextFieldRelativeVelocities();
+    assertTrue(follower.isPaused());
+
+    // The sample frozen at 0.1 s, integrated from the first: x = vt + at^2/2, the same for heading.
+    var frozen = new Pose2d(0.1125, 0, Rotation2d.fromRadians(0.05375));
+    now = 0.2;
+    pose = new Pose2d(frozen.getX() - 0.1, 0.2, frozen.getRotation());
+    var velocities = follower.nextFieldRelativeVelocities();
+
+    assertEquals(0.5, velocities.vx, TOLERANCE);
+    assertEquals(-1.0, velocities.vy, TOLERANCE);
+    assertEquals(0, velocities.omega, TOLERANCE);
+    assertEquals(0, follower.currentAcceleration().ax, TOLERANCE);
+    assertEquals(0, follower.currentAcceleration().alpha, TOLERANCE);
+    for (int module = 0; module < 4; module++) {
+      assertEquals(Translation2d.ZERO, follower.currentWheelForce(module));
+    }
+  }
+
+  @Test
+  void aRunningPathHandsOnThePlannedWheelForce() {
+    var follower = follower(straightAlongX(Rotation2d.ZERO));
+    pose = Pose2d.ZERO;
+
+    follower.nextFieldRelativeVelocities();
+
+    assertEquals(WHEEL_PUSH, follower.currentWheelForce(2));
+  }
+
+  @Test
+  void aPauseLongerThanTheCapEndsThePathAsTimedOut() {
+    var follower = pausedAt(0.1);
+
+    now = 0.1 + PAUSE_CAP - 0.05;
+    follower.nextFieldRelativeVelocities();
+    assertFalse(follower.isFinished(), "gave up before the cap");
+
+    now = 0.1 + PAUSE_CAP + 0.01;
+    follower.nextFieldRelativeVelocities();
+    assertTrue(follower.isPaused(), "the cap restarted the clock");
+    assertTrue(follower.isFinished(), "a pause past the cap did not end the path");
+    assertTrue(follower.timedOut());
+  }
+
+  @Test
+  void pausedTimeDoesNotCountTowardThePathsDeadline() {
+    var follower =
+        follower(
+            straightAlongX(Rotation2d.ZERO),
+            CONFIG.withPause(
+                new HolonomicPathFollower.Pause(
+                    Meters.of(PAUSE_ABOVE),
+                    Seconds.of(PAUSE_AFTER),
+                    Meters.of(RESUME_BELOW),
+                    Seconds.of(100))));
+    pose = new Pose2d(0, 0.5, Rotation2d.ZERO);
+    follower.nextFieldRelativeVelocities();
+    now = 0.1;
+    follower.nextFieldRelativeVelocities();
+
+    now = LENGTH / SPEED + CONFIG.timeoutMargin().in(Seconds) + 1;
+    follower.nextFieldRelativeVelocities();
+
+    assertFalse(follower.isFinished(), "a paused path ran its deadline out on the wall clock");
+  }
+
+  @Test
+  void aPauseThatNeverTripsLeavesThePathOnTheWallClock() {
+    var follower =
+        follower(
+            straightAlongX(Rotation2d.ZERO), CONFIG.withPause(HolonomicPathFollower.Pause.NEVER));
+    pose = new Pose2d(0, 5, Rotation2d.ZERO);
+    for (now = 0; now <= 1.0; now += 0.05) {
+      follower.nextFieldRelativeVelocities();
+    }
+
+    assertFalse(follower.isPaused());
+    assertEquals(now - 0.05, follower.setpointSeconds(), 1e-6);
   }
 
   @Test

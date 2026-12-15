@@ -500,7 +500,9 @@ to tune, not a number to believe.
    seam** and is now its own ticket.
 2. **The disabled/enabled trust switch has to be done with vision std devs.** WPILib's estimator
    takes `stateStdDevs` only at construction (§4), so 254's move is unavailable directly. Scaling
-   the vision σ while disabled is equivalent, free, and lands in the season class.
+   the vision σ while disabled is equivalent, free, and lands in the season class. *Tried in
+   #213 and rejected: see ADR 0012. With this project's std-dev model the gain is already high,
+   and the switch bought 55 ms of convergence for more parked jitter.*
 3. **`σ = ∞` is safe against WPILib 2027's gain math** (§2) — verified, no NaN. The single θ slot
    in `Matrix<N4,N1>` covers roll, pitch and yaw together, so one infinity expresses "gyro owns
    all three rotations", which is what we want anyway.

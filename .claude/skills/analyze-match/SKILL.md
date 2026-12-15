@@ -73,7 +73,7 @@ Paths are the file's, with the `/Telemetry` root our backend adds. The `DS:*` en
 
 **Did it go where we told it?**
 - `/Telemetry/Drive/Following/{AlongTrackError,CrossTrackError,HeadingError}` while a path runs, with `Setpoint` and `TimedOut`.
-- `/Telemetry/Drive/Odometry/EstimatedPose` against `OdometryOnlyPose` shows what vision changed. `/Telemetry/Sim/TruePose` exists only in simulation, and is a `Pose3d`: height, pitch and roll as well as x, y and heading.
+- `/Telemetry/Drive/Odometry/EstimatedPose` against `OdometryOnlyPose` shows what vision and slip rejection changed. `Odometry/ModuleResidual` (m/s per module, along the wheel), `ModuleSlipDetected` and `ModulesUsed` say which wheels the estimate left out each loop (ADR 0020); in sim, check them against `/Telemetry/Sim/ModuleSlip`. `/Telemetry/Sim/TruePose` exists only in simulation, and is a `Pose3d`: height, pitch and roll as well as x, y and heading.
 - **Vision**: the estimate over the field, a jump in it, a tag a camera missed, a render of what a camera saw. Read [`vision.md`](vision.md) first; it has the signals and the tools that decode, plot and render them.
 - `/Telemetry/Drive/Modules/DesiredStates` against `MeasuredStates`, and per corner `SteerSetpoint` against `SteerAngle` and `SteerAbsolute`. `Chassis/DesiredVelocities` against `MeasuredVelocities`.
 - `/Telemetry/Auto/*`: `RoutineName`, `PlannedPath`, `Complete`, `TimeElapsed`.
