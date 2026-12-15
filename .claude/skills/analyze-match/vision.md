@@ -74,9 +74,6 @@ This renders the last frame at or before `s`, from where the camera was when tha
 
 ## Tests
 
-```bash
-uv run --python 3.12 --with 'trimesh[easy]' --with numpy --with pillow \
-  python -m unittest discover -s .claude/skills/analyze-match/tests
-```
+Run them as the "Test the log analysis tools" step in `.github/workflows/ci.yml` does.
 
 `test_signal_names` fails when the Java stops writing a name these tools read. When you rename a signal, rename it here as well.
