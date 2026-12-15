@@ -25,6 +25,9 @@ import org.wpilib.framework.RobotBase;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.linalg.Matrix;
+import org.wpilib.math.numbers.N1;
+import org.wpilib.math.numbers.N4;
 import org.wpilib.system.Timer;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.util.runtime.RuntimeLoader;
@@ -138,10 +141,9 @@ public final class Vision implements AutoCloseable {
     double capture = result.getTimestampSeconds();
     var heading = estimator.headingAt(capture);
     if (heading.isEmpty()) {
-      var log = feed.log();
-      log.log("Strategy", PoseStrategy.PNP_DISTANCE_TRIG_SOLVE.name());
-      log.log("Accepted", false);
-      log.log("Reason", "NoHeadingHistory");
+      // The camera's own range to the tag, since there is no robot pose to measure it from.
+      double distance = result.getBestTarget().getBestCameraToTarget().getTranslation().getNorm();
+      logVerdict(feed, distance, 1, PoseStrategy.PNP_DISTANCE_TRIG_SOLVE, "NoHeadingHistory");
       return;
     }
     feed.poses().resetHeadingData(capture, heading.get());
@@ -172,7 +174,6 @@ public final class Vision implements AutoCloseable {
         reason = config.poseLimits().reason(estimate.estimatedPose, robotToCamera, tags);
       }
     }
-    boolean accepted = reason.isEmpty();
 
     // With no tag in the layout the distance is infinite, and so is every std dev.
     double distance =
@@ -180,20 +181,27 @@ public final class Vision implements AutoCloseable {
     // One tag takes the model's single-tag branch: no height and no rotation, since the trig solve
     // hands back our own heading on the floor.
     int tagCount = estimate.strategy == PoseStrategy.PNP_DISTANCE_TRIG_SOLVE ? 1 : tagIds.size();
-    var stdDevs = config.stdDevModel().stdDevs(distance, tagCount, feed.mount().stdDevFactor());
 
+    feed.log().log("Measurement", estimate.estimatedPose, Pose3d.struct);
+    feed.log().log("Timestamp", Seconds.of(capture));
+    var stdDevs = logVerdict(feed, distance, tagCount, estimate.strategy, reason);
+    if (reason.isEmpty()) {
+      estimator.visionUpdate(estimate.estimatedPose, capture, stdDevs);
+    }
+  }
+
+  // Every column kept with duplicates, in one place, so a rejection cannot leave one out.
+  private Matrix<N4, N1> logVerdict(
+      Feed feed, double distance, int tagCount, PoseStrategy strategy, String reason) {
+    var stdDevs = config.stdDevModel().stdDevs(distance, tagCount, feed.mount().stdDevFactor());
     var log = feed.log();
-    log.log("Measurement", estimate.estimatedPose, Pose3d.struct);
-    log.log("Timestamp", Seconds.of(capture));
     log.log("AverageTagDistance", Meters.of(distance));
     log.log("TagCount", tagCount);
     log.log("StdDevs", stdDevs.getData());
-    log.log("Strategy", estimate.strategy.name());
-    log.log("Accepted", accepted);
+    log.log("Strategy", strategy.name());
+    log.log("Accepted", reason.isEmpty());
     log.log("Reason", reason);
-    if (accepted) {
-      estimator.visionUpdate(estimate.estimatedPose, capture, stdDevs);
-    }
+    return stdDevs;
   }
 
   public void updateSim() {
