@@ -18,14 +18,14 @@ final class HeadingHold {
   private static final double KP = DriveConstants.HEADING_HOLD_KP;
   private static final double KD = DriveConstants.HEADING_HOLD_KD;
   private static final double MAX = DriveConstants.HEADING_HOLD_MAX_OMEGA.in(RadiansPerSecond);
-  private static final double CLIP = DriveConstants.HEADING_HOLD_CLIP.in(Radians);
+  private static final double CLIP_WIDTH = DriveConstants.HEADING_HOLD_CLIP.in(Radians);
   private static final double CAPTURE_RATE =
       DriveConstants.HEADING_HOLD_CAPTURE_RATE.in(RadiansPerSecond);
   private static final double CAPTURE_TIMEOUT =
       DriveConstants.HEADING_HOLD_CAPTURE_TIMEOUT.in(Seconds);
 
   private boolean active;
-  private double target;
+  private double targetYaw;
   private double releasedAt = Double.NaN;
 
   // The omega to add to the driver's, in rad/s.
@@ -44,10 +44,10 @@ final class HeadingHold {
         return 0;
       }
       active = true;
-      target = yaw;
+      targetYaw = yaw;
     }
-    target = clip(target, yaw);
-    return correction(target, yaw, yawRate);
+    targetYaw = clip(targetYaw, yaw);
+    return correction(targetYaw, yaw, yawRate);
   }
 
   boolean isActive() {
@@ -55,7 +55,7 @@ final class HeadingHold {
   }
 
   double target() {
-    return target;
+    return targetYaw;
   }
 
   // D on the measurement rather than the error, so the capture itself does not kick.
@@ -65,8 +65,8 @@ final class HeadingHold {
 
   static double clip(double target, double yaw) {
     double error = MathUtil.angleModulus(target - yaw);
-    return error > CLIP || error < -CLIP
-        ? MathUtil.angleModulus(yaw + Math.clamp(error, -CLIP, CLIP))
+    return error > CLIP_WIDTH || error < -CLIP_WIDTH
+        ? MathUtil.angleModulus(yaw + Math.clamp(error, -CLIP_WIDTH, CLIP_WIDTH))
         : target;
   }
 }
