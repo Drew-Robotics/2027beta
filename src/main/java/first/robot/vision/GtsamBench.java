@@ -19,11 +19,9 @@ import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongConsumer;
-import org.photonvision.PhotonCamera;
 import org.photonvision.estimation.TargetModel;
 import org.photonvision.jni.GTSAMConcurrentLocalizer;
 import org.photonvision.jni.GTSAMExtras;
-import org.photonvision.simulation.PhotonCameraSim;
 import org.photonvision.simulation.SimCameraProperties;
 import org.photonvision.simulation.VisionTargetSim;
 import org.wpilib.fields.Field;
@@ -103,7 +101,7 @@ public final class GtsamBench implements AutoCloseable {
   private final ConcurrentLinkedQueue<Sighting> sightings = new ConcurrentLinkedQueue<>();
 
   private record BenchCamera(
-      Camera mount, PhotonCamera camera, PhotonCameraSim sim, GTSAMExtras.Cal3S2 calibration) {}
+      Camera mount, double fx, double fy, double cx, double cy, GTSAMExtras.Cal3S2 calibration) {}
 
   private record Sighting(long captureMicros, int tagId, double[] corners, BenchCamera camera) {}
 
@@ -255,16 +253,14 @@ public final class GtsamBench implements AutoCloseable {
               .setCalibration(WIDTH, HEIGHT, DIAGONAL_FOV)
               .setCalibError(CORNER_ERROR_PX, CORNER_ERROR_STD_DEV_PX)
               .setRandomSeed(cameras.size());
-      var camera = new PhotonCamera("gtsam-bench-" + mount.name());
-      var sim = new PhotonCameraSim(camera, properties, layout);
-      sim.enableRawStream(false);
-      sim.enableProcessedStream(false);
       var k = properties.getIntrinsics();
       cameras.add(
           new BenchCamera(
               mount,
-              camera,
-              sim,
+              k.get(0, 0),
+              k.get(1, 1),
+              k.get(0, 2),
+              k.get(1, 2),
               GTSAMExtras.Cal3S2.FromDoubles(
                   k.get(0, 0), k.get(1, 1), 0, k.get(0, 2), k.get(1, 2))));
     }
@@ -300,17 +296,48 @@ public final class GtsamBench implements AutoCloseable {
     var robotPose = truePose(captureNanos);
     for (var camera : cameras) {
       var cameraPose = robotPose.plus(camera.mount().robotToCamera());
-      var result = camera.sim().process(LATENCY_NANOS / 1e6, cameraPose, targets);
-      for (var target : result.getTargets()) {
-        double[] corners = new double[8];
-        for (int i = 0; i < 4; i++) {
-          corners[i * 2] = target.getDetectedCorners().get(i).x;
-          corners[i * 2 + 1] = target.getDetectedCorners().get(i).y;
+      for (var target : targets) {
+        var corners = project(camera, cameraPose, target);
+        if (corners != null) {
+          sightings.add(new Sighting(captureNanos / 1000, target.fiducialID, corners, camera));
         }
-        sightings.add(new Sighting(captureNanos / 1000, target.getFiducialId(), corners, camera));
       }
     }
     frameNanos.add(System.nanoTime() - start);
+  }
+
+  // A pinhole projection of the tag's corners in TargetModel order, with PhotonVision's pixel
+  // noise: what PhotonCameraSim produces for an undistorted camera, without its OpenCV calls,
+  // whose native memory grew by gigabytes a minute on the bench.
+  private double[] project(BenchCamera camera, Pose3d cameraPose, VisionTargetSim target) {
+    var toCamera = target.getPose().getTranslation().minus(cameraPose.getTranslation());
+    var tagNormal = new Translation3d(1, 0, 0).rotateBy(target.getPose().getRotation());
+    if (toCamera.dot(tagNormal) >= 0) {
+      return null;
+    }
+    var inverse = cameraPose.getRotation().inverse();
+    double[] corners = new double[8];
+    var vertices = target.getFieldVertices();
+    for (int i = 0; i < 4; i++) {
+      var p = vertices.get(i).minus(cameraPose.getTranslation()).rotateBy(inverse);
+      // WPILib camera frame (x forward, y left, z up) to the optical frame.
+      double x = -p.getY();
+      double y = -p.getZ();
+      double z = p.getX();
+      if (z <= 0) {
+        return null;
+      }
+      double u = camera.fx() * x / z + camera.cx();
+      double v = camera.fy() * y / z + camera.cy();
+      if (u < 0 || u > WIDTH || v < 0 || v > HEIGHT) {
+        return null;
+      }
+      double error = CORNER_ERROR_PX + random.nextGaussian() * CORNER_ERROR_STD_DEV_PX;
+      double angle = random.nextDouble() * 2 * Math.PI - Math.PI;
+      corners[i * 2] = u + error * Math.cos(angle);
+      corners[i * 2 + 1] = v + error * Math.sin(angle);
+    }
+    return corners;
   }
 
   @SuppressWarnings("deprecation")
@@ -431,10 +458,6 @@ public final class GtsamBench implements AutoCloseable {
     if (localizer != null) {
       localizer.close();
       localizer = null;
-    }
-    for (var camera : cameras) {
-      camera.sim().close();
-      camera.camera().close();
     }
     cameras.clear();
   }
