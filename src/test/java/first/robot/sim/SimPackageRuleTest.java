@@ -29,6 +29,7 @@ class SimPackageRuleTest {
           SwerveSimConfig.class,
           SwerveSimConfig.Axis.class,
           SwerveSimConfig.Chassis.class,
+          CameraView.class,
           CollisionModel.class,
           CollisionModel.Part.class,
           CollisionModel.Box.class,

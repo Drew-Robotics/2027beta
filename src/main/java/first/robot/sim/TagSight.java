@@ -23,14 +23,10 @@ final class TagSight {
 
   private TagSight() {}
 
-  static TagSighting look(
-      JoltWorld world,
-      Pose3d camera,
-      double horizontalFovRadians,
-      double verticalFovRadians,
-      List<FieldTag> tags) {
-    double tanHalfH = Math.tan(horizontalFovRadians / 2);
-    double tanHalfV = Math.tan(verticalFovRadians / 2);
+  static TagSighting look(JoltWorld world, CameraView view, List<FieldTag> tags) {
+    var camera = view.pose();
+    double tanHalfH = Math.tan(view.horizontalFovRadians() / 2);
+    double tanHalfV = Math.tan(view.verticalFovRadians() / 2);
     var eye = camera.getTranslation();
     var visible = new ArrayList<Integer>();
     var hidden = new ArrayList<TagSighting.Hidden>();
@@ -68,7 +64,6 @@ final class TagSight {
     return corners;
   }
 
-  // Camera +X is forward, +Y left and +Z up.
   private static boolean inView(
       Pose3d camera, Translation3d point, double tanHalfH, double tanHalfV) {
     var p = new Pose3d(point, Rotation3d.ZERO).relativeTo(camera).getTranslation();

@@ -37,7 +37,7 @@ class TagSightTest {
   }
 
   private static TagSighting sight(SwerveDriveSim world, Pose3d camera) {
-    return world.sightTags(camera, FOV, FOV, TAG);
+    return world.sightTags(new CameraView(camera, FOV, FOV), TAG);
   }
 
   @Test
@@ -60,7 +60,8 @@ class TagSightTest {
 
     var sighting =
         world.sightTags(
-            new Pose3d(2, 0, bumperHeight, new Rotation3d(0, 0, Math.PI)), FOV, FOV, low);
+            new CameraView(new Pose3d(2, 0, bumperHeight, new Rotation3d(0, 0, Math.PI)), FOV, FOV),
+            low);
 
     assertEquals(List.of(7), sighting.visible());
     assertEquals(List.of(), sighting.hidden());
@@ -80,9 +81,7 @@ class TagSightTest {
     var sighting =
         world(field)
             .sightTags(
-                camera,
-                Math.toRadians(61.40),
-                Math.toRadians(40.72),
+                new CameraView(camera, Math.toRadians(61.40), Math.toRadians(40.72)),
                 Field.loadField(Fields.FRC_2026_REBUILT_WELDED).getTags());
 
     assertEquals(List.of(3, 4, 13, 14), sighting.visible().stream().sorted().toList());

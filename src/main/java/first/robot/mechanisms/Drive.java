@@ -32,6 +32,7 @@ import first.robot.Hardware;
 import first.robot.HolonomicPathFollower;
 import first.robot.PlannedPath;
 import first.robot.WheelForces;
+import first.robot.sim.CameraView;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SwerveDriveSim;
 import first.robot.sim.TagSighting;
@@ -843,10 +844,8 @@ public class Drive implements Mechanism {
   }
 
   // Empty on a robot, which has no sim world to look through.
-  public Optional<TagSighting> sightTags(
-      Pose3d camera, double horizontalFovRadians, double verticalFovRadians, List<FieldTag> tags) {
-    return Optional.ofNullable(physics)
-        .map(p -> p.sightTags(camera, horizontalFovRadians, verticalFovRadians, tags));
+  public Optional<TagSighting> sightTags(CameraView camera, List<FieldTag> tags) {
+    return Optional.ofNullable(physics).map(p -> p.sightTags(camera, tags));
   }
 
   // Does nothing on a robot, which a person carries.

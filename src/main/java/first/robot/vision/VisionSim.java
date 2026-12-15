@@ -6,6 +6,7 @@ package first.robot.vision;
 
 import static org.wpilib.units.Units.Degrees;
 
+import first.robot.sim.CameraView;
 import first.robot.sim.TagSighting;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -55,8 +56,7 @@ final class VisionSim implements AutoCloseable {
 
   @FunctionalInterface
   interface SightTags {
-    Optional<TagSighting> sight(
-        Pose3d camera, double horizontalFovRadians, double verticalFovRadians, List<FieldTag> tags);
+    Optional<TagSighting> sight(CameraView camera, List<FieldTag> tags);
   }
 
   VisionSim(Field layout, SightTags sightTags, long seed, TelemetryTable log) {
@@ -131,9 +131,8 @@ final class VisionSim implements AutoCloseable {
     var sighting =
         sightTags
             .sight(
-                pose,
-                prop.getHorizFOV().getRadians(),
-                prop.getVertFOV().getRadians(),
+                new CameraView(
+                    pose, prop.getHorizFOV().getRadians(), prop.getVertFOV().getRadians()),
                 layout.getTags())
             .orElseThrow();
     var hidden = sighting.hidden();

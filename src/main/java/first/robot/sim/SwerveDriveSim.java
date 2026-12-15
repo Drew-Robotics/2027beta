@@ -216,9 +216,8 @@ public final class SwerveDriveSim {
   }
 
   // Which tags a camera at this field pose sees, through the field but never the chassis.
-  public TagSighting sightTags(
-      Pose3d camera, double horizontalFovRadians, double verticalFovRadians, List<FieldTag> tags) {
-    return TagSight.look(world, camera, horizontalFovRadians, verticalFovRadians, tags);
+  public TagSighting sightTags(CameraView camera, List<FieldTag> tags) {
+    return TagSight.look(world, camera, tags);
   }
 
   // WPILib's convention: nose-up is negative pitch.
