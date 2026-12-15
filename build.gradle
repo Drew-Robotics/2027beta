@@ -37,6 +37,10 @@ deploy {
             // Use the default systemcore host name. This must be called after setting team
             // as happens on the line above
             useDefaultSystemcoreHostName()
+            // A tunnelled bench, e.g. -PdeployAddress=127.0.0.1:2222: DeployUtils reads host:port.
+            if (project.hasProperty('deployAddress')) {
+                useCustomSystemcoreHostName(project.property('deployAddress'))
+            }
             debug = project.wpilib.getDebugOrDefault(false)
 
             artifacts {

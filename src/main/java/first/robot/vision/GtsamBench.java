@@ -33,7 +33,7 @@ import org.wpilib.util.runtime.RuntimeLoader;
 // localizer odometry and simulated tag corners, and prints a summary per phase to stdout, which
 // reaches the journal with no Driver Station attached.
 public final class GtsamBench implements AutoCloseable {
-  public static final boolean ENABLED = true;
+  public static final boolean ENABLED = false;
 
   private record Phase(int cameras, double odometryHz) {}
 
