@@ -163,8 +163,14 @@ dependencies {
     annotationProcessor wpi.java.deps.wpilibAnnotations()
     implementation wpi.java.deps.wpilib()
     implementation wpi.java.vendor.java()
-    // Hand-added, a departure from the generated file: the engine behind first.robot.sim.
-    implementation 'org.dyn4j:dyn4j:6.0.0'
+    // Hand-added, a departure from the generated file: the engine behind first.robot.sim. Every
+    // platform jar carries the same classes; the ReleaseSp jars carry only the native library,
+    // which first.robot.sim extracts and loads itself.
+    implementation 'com.github.stephengold:jolt-jni-Linux_ARM64:8.0.0'
+    runtimeOnly 'com.github.stephengold:jolt-jni-Linux_ARM64:8.0.0:ReleaseSp'
+    runtimeOnly 'com.github.stephengold:jolt-jni-MacOSX_ARM64:8.0.0:ReleaseSp'
+    runtimeOnly 'com.github.stephengold:jolt-jni-Linux64:8.0.0:ReleaseSp'
+    runtimeOnly 'com.github.stephengold:jolt-jni-Windows64:8.0.0:ReleaseSp'
 
     systemcoreDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.systemcore)
     systemcoreDebug wpi.java.vendor.jniDebug(wpi.platforms.systemcore)
@@ -191,6 +197,8 @@ tasks.withType(Test).configureEach {
     // the JVM, and the next class to want its own gets the first one's.
     forkEvery = 1
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
+    // quickbuf, under WPILib's protobuf, still reads arrays through sun.misc.Unsafe.
+    jvmArgs '--sun-misc-unsafe-memory-access=allow'
 }
 
 // The characterisation harness, pointed at a file a human can drag into the SysId analyser rather
@@ -224,8 +232,23 @@ tasks.register('commandLog', Test) {
     outputs.upToDateWhen { false }
 }
 
+// A tool, not a gate: what the plant costs per loop with the whole field loaded. Timing on a
+// shared CI runner proves nothing, so `test` leaves it out.
+tasks.register('simCost', Test) {
+    group = 'verification'
+    description = 'Prints the simulated drive plant\'s cost per robot loop with the whole field loaded'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    filter { includeTestsMatching 'first.robot.SimCostLog' }
+    testLogging { showStandardStreams = true }
+    outputs.upToDateWhen { false }
+}
+
 tasks.named('test') {
-    filter { excludeTestsMatching 'first.robot.CommandTimelineLog' }
+    filter {
+        excludeTestsMatching 'first.robot.CommandTimelineLog'
+        excludeTestsMatching 'first.robot.SimCostLog'
+    }
 }
 
 // Simulation configuration (e.g. environment variables).
@@ -239,6 +262,7 @@ wpi.java.configureApplication(application)
 wpi.java.configureTestTasks(test)
 wpi.java.configureTestTasks(tasks.named('sysidLog').get())
 wpi.java.configureTestTasks(tasks.named('commandLog').get())
+wpi.java.configureTestTasks(tasks.named('simCost').get())
 
 jar {
     from('src') { into 'backup/src' }

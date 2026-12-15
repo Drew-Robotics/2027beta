@@ -54,7 +54,12 @@ class PoseEstimatorTest {
   private static final Angle ROTATION_TOLERANCE = Degrees.of(1);
 
   private final SwerveSimConfig config = DriveConstants.simConfig();
-  private final SwerveDriveSim sim = new SwerveDriveSim(config);
+  // A drive base's centre of mass, low enough that a launch or a stop at the current limit moves
+  // too little load to slip a wheel. At the robot's own placeholder it does (see
+  // SwerveDriveSimTest.hardBrakingMovesTheLoadOntoTheFrontWheels), and slip is not what this
+  // class measures.
+  private final SwerveDriveSim sim =
+      new SwerveDriveSim(DriveConstants.simConfig().withChassis(lowCentreOfMass()));
   private final SwerveDriveKinematics kinematics =
       new SwerveDriveKinematics(config.moduleLocations());
   private final double[] driveVolts = new double[MODULES];
@@ -139,6 +144,7 @@ class PoseEstimatorTest {
     advance(SETTLE);
     double captured = Timer.getMonotonicTimestamp();
     advance(SETTLE);
+    var odometryBefore = estimator.getOdometryOnlyPose();
 
     estimator.visionUpdate(
         new Pose3d(new Pose2d(1, 0, Rotation2d.ZERO)),
@@ -146,9 +152,8 @@ class PoseEstimatorTest {
         VecBuilder.fill(0.1, 0.1, 0.1, 0.1));
 
     assertEquals(
-        0,
-        estimator.getOdometryOnlyPose().getX(),
-        1e-9,
+        odometryBefore,
+        estimator.getOdometryOnlyPose(),
         "the odometry-only estimate was told about vision");
     assertTrue(
         estimator.getEstimatedPose().getX() > 0.1,
@@ -212,5 +217,9 @@ class PoseEstimatorTest {
               state[i].azimuth());
     }
     return positions;
+  }
+
+  private static SwerveSimConfig.Chassis lowCentreOfMass() {
+    return DriveConstants.simConfig().chassis().withCentreOfMassHeight(Meters.of(0.10));
   }
 }

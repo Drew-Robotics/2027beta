@@ -24,8 +24,8 @@ import static org.wpilib.units.Units.Second;
 import static org.wpilib.units.Units.Seconds;
 import static org.wpilib.units.Units.Volts;
 
+import first.robot.sim.CollisionModel;
 import first.robot.sim.SwerveSimConfig;
-import java.util.Optional;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
@@ -134,9 +134,27 @@ public final class DriveConstants {
   // The same, against each module's steering.
   public static final Torque STEER_FRICTION = NewtonMeters.of(3);
 
-  // Outside the bumpers.
-  public static final Distance BUMPER_LENGTH = Meters.of(0.85);
-  public static final Distance BUMPER_WIDTH = Meters.of(0.85);
+  // The robot perimeter: the frame's outline at bumper height, bumpers excluded (R101).
+  // [unverified]
+  public static final Distance FRAME_LENGTH = Inches.of(27);
+  public static final Distance FRAME_WIDTH = Inches.of(27);
+  // Belly pan above the floor.
+  public static final Distance FRAME_CLEARANCE = Inches.of(1.25);
+  // Pool noodle, plywood backing and the slop between the backing and the frame.
+  public static final Distance BUMPER_THICKNESS = Inches.of(2.5 + 0.75 + 1.0 / 16);
+  public static final Distance BUMPER_HEIGHT = Inches.of(5);
+  // Centred on the 2026 bumper zone, 2.5 in to 5.75 in (R405); a 5 in bumper fills it anywhere
+  // from 0.75 in to 2.5 in.
+  public static final Distance BUMPER_BOTTOM = Inches.of(1.625);
+  // The rules' maximum (R107). [unverified]
+  public static final Distance ROBOT_HEIGHT = Inches.of(30);
+  // docs/research/wheel-cof.md puts slip onset near a 19-21 cm centre of mass. [unverified]
+  public static final Distance CENTRE_OF_MASS_HEIGHT = Meters.of(0.20);
+  // About the centre of mass. [unverified]
+  public static final MomentOfInertia ROLL_INERTIA = KilogramSquareMeters.of(4);
+  public static final MomentOfInertia PITCH_INERTIA = KilogramSquareMeters.of(4);
+  // [unverified]
+  public static final Distance WHEEL_WIDTH = Inches.of(1.5);
 
   // alpha-7 removed conversion factors from the SPARK outright, so every factor below is applied
   // in Java: the device reports motor rotations, RPM and volts, and nothing else.
@@ -423,7 +441,7 @@ public final class DriveConstants {
     return RobotBase.isSimulation() ? SIM_GAINS : REAL_GAINS;
   }
 
-  // Free space. Drive asks for the walls.
+  // A flat floor and nothing else. Drive asks for the field.
   public static SwerveSimConfig simConfig() {
     var steerInertia =
         VORTEX_ROTOR_INERTIA.times(STEER_REDUCTION * STEER_REDUCTION).plus(STEER_INERTIA);
@@ -434,6 +452,7 @@ public final class DriveConstants {
         DRIVE.backLeft().location(),
         DRIVE.backRight().location(),
         WHEEL_RADIUS,
+        WHEEL_WIDTH,
         new SwerveSimConfig.Axis(
             DCMotor.getNeoVortex(1),
             DRIVE_REDUCTION,
@@ -449,12 +468,18 @@ public final class DriveConstants {
         ROBOT_MASS,
         ROBOT_INERTIA,
         WHEEL_FRICTION,
-        Optional.empty());
-  }
-
-  public static SwerveSimConfig.Boundary fieldBoundary() {
-    return new SwerveSimConfig.Boundary(
-        FieldConstants.FIELD_LENGTH, FieldConstants.FIELD_WIDTH, BUMPER_LENGTH, BUMPER_WIDTH);
+        new SwerveSimConfig.Chassis(
+            FRAME_LENGTH,
+            FRAME_WIDTH,
+            FRAME_CLEARANCE,
+            BUMPER_THICKNESS,
+            BUMPER_BOTTOM,
+            BUMPER_HEIGHT,
+            ROBOT_HEIGHT,
+            CENTRE_OF_MASS_HEIGHT,
+            ROLL_INERTIA,
+            PITCH_INERTIA),
+        CollisionModel.floor());
   }
 
   private DriveConstants() {}

@@ -45,6 +45,17 @@ jobs:
         if: always()
         run: python3 -m unittest discover -s .github/review -t .github/review
 
+      - uses: astral-sh/setup-uv@v6
+        if: always()
+
+      # The rules and fitting behind the committed collision model. The tool itself needs the STEP,
+      # so CI tests the logic, not the output.
+      - name: Test the field collision tool
+        if: always()
+        run: >-
+          uv run --python 3.12 --with 'trimesh[easy]' --with numpy --with scipy
+          python -m unittest discover -s tools/field-collision/tests
+
       - name: Annotate test failures on the diff
         if: always()
         uses: mikepenz/action-junit-report@v6

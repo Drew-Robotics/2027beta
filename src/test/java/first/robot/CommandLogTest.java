@@ -14,6 +14,7 @@ import static org.wpilib.units.Units.Seconds;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -57,6 +58,7 @@ class CommandLogTest {
   private MockTelemetryBackend backend;
   private CommandLog commands;
   private long nowNanos;
+  private BiConsumer<String, String> reportWarning;
 
   @BeforeAll
   static void loadHal() {
@@ -79,6 +81,16 @@ class CommandLogTest {
     // JNI call to a clock this test cannot move.
     RobotController.setTimeSource(() -> nowNanos);
 
+    // The mock keeps the live Scheduler rather than a copy, and says so on every write. These tests
+    // count snapshots and never read one back.
+    reportWarning = TelemetryRegistry.getReportWarning();
+    TelemetryRegistry.setReportWarning(
+        (path, message) -> {
+          if (!SNAPSHOT.equals(path)) {
+            reportWarning.accept(path, message);
+          }
+        });
+
     scheduler = Scheduler.createIndependentScheduler();
     backend = new MockTelemetryBackend();
     commands = new CommandLog(new TelemetryTable(backend).getTable("Commands"), scheduler);
@@ -87,6 +99,7 @@ class CommandLogTest {
   @AfterEach
   void closeLog() {
     RobotController.setTimeSource(RobotController::getMonotonicTime);
+    TelemetryRegistry.setReportWarning(reportWarning);
     // The alert is keyed on its id for the life of the process, and a second CommandLog on a live
     // one throws rather than replacing it.
     commands.close();

@@ -1,0 +1,11 @@
+{
+  "name": "2026-rebuilt",
+  "step_url": "https://firstfrc.blob.core.windows.net/frc2026/FieldAssets/FE-2026-rev-rebuilt-playing-field.step",
+  "carpet_m": [
+    16.541,
+    8.0692
+  ],
+  "output": "src/main/deploy/field/2026-rebuilt-collision.json",
+  "thresholds": {},
+  "marks": {}
+}

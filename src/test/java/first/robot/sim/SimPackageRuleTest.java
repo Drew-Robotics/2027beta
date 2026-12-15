@@ -21,14 +21,18 @@ import org.junit.jupiter.api.Test;
 class SimPackageRuleTest {
   private static final Path SOURCES = Path.of("src/main/java/first/robot/sim");
   private static final List<String> ALLOWED =
-      List.of("java.", "org.wpilib.", "org.dyn4j.", "first.robot.");
-  private static final String ENGINE = "org.dyn4j.";
+      List.of("java.", "org.wpilib.", "com.github.stephengold.joltjni.", "first.robot.");
+  private static final String ENGINE = "com.github.stephengold.";
   private static final List<Class<?>> PUBLIC_TYPES =
       List.of(
           SwerveDriveSim.class,
           SwerveSimConfig.class,
           SwerveSimConfig.Axis.class,
-          SwerveSimConfig.Boundary.class,
+          SwerveSimConfig.Chassis.class,
+          CollisionModel.class,
+          CollisionModel.Box.class,
+          CollisionModel.Cylinder.class,
+          CollisionModel.ConvexHull.class,
           SimModuleState.class,
           OnboardLoopSim.class);
 
