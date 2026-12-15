@@ -4,6 +4,8 @@
 
 package first.robot.vision;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import first.robot.DriveConstants;
@@ -99,6 +101,8 @@ class VisionStdDevTest {
   private static int readFrom;
   private static final Map<Segment, Errors> ERRORS = new EnumMap<>(Segment.class);
   private static final List<Frame> FRAMES = new ArrayList<>();
+  private static final List<double[]> LOGGED = new ArrayList<>();
+  private static final List<double[]> HANDED = new ArrayList<>();
 
   @BeforeAll
   static void driveTheRoute() {
@@ -109,6 +113,8 @@ class VisionStdDevTest {
     TelemetryRegistry.setReportWarning((path, message) -> {});
     backend = new MockTelemetryBackend();
     var log = new TelemetryTable(backend);
+    // One sample per measurement, so they pair with the camera's own.
+    log.getTable("Drive").getTable("Vision").keepDuplicates("StdDevs");
 
     drive =
         new Drive(
@@ -205,7 +211,8 @@ class VisionStdDevTest {
     SimHooks.stepTiming(LOOP);
   }
 
-  // Vision logs a frame's pose, capture time, distance and tag count before its verdict.
+  // Vision logs a frame's pose, capture time, distance, tag count and std devs before its verdict,
+  // and the estimator logs what it was handed after it.
   private static void replayAcceptedFrames() {
     var table = "/Vision/Cameras/" + CAMERA.name() + "/";
     var actions = backend.getActions();
@@ -216,11 +223,18 @@ class VisionStdDevTest {
     double capture = 0;
     double distance = 0;
     long tagCount = 0;
+    double[] stdDevs = null;
     for (var action : unread) {
       var value = action.value();
       if (value instanceof MockTelemetryBackend.KeepDuplicateValue
-          || value instanceof MockTelemetryBackend.SetPropertyValue
-          || !action.path().startsWith(table)) {
+          || value instanceof MockTelemetryBackend.SetPropertyValue) {
+        continue;
+      }
+      if (action.path().equals("/Drive/Vision/StdDevs")) {
+        HANDED.add((double[]) value);
+        continue;
+      }
+      if (!action.path().startsWith(table)) {
         continue;
       }
       switch (action.path().substring(table.length())) {
@@ -228,9 +242,11 @@ class VisionStdDevTest {
         case "Timestamp" -> capture = (Double) value;
         case "AverageTagDistance" -> distance = (Double) value;
         case "TagCount" -> tagCount = ((Number) value).longValue();
+        case "StdDevs" -> stdDevs = (double[]) value;
         case "Accepted" -> {
           if ((Boolean) value) {
             fixed.visionUpdate(measurement, capture, FIXED);
+            LOGGED.add(stdDevs);
             var truth = TRUTH.getSample(capture).orElseThrow();
             FRAMES.add(
                 new Frame(
@@ -267,6 +283,14 @@ class VisionStdDevTest {
     }
     for (var frame : far) {
       assertTrue(frame.distance() > FAR_LIMIT, "a far frame at " + frame.distance() + " m");
+    }
+  }
+
+  @Test
+  void theCameraLogsTheStdDevsTheEstimatorWasHanded() {
+    assertEquals(LOGGED.size(), HANDED.size());
+    for (int i = 0; i < HANDED.size(); i++) {
+      assertArrayEquals(HANDED.get(i), LOGGED.get(i), "frame " + i);
     }
   }
 
