@@ -38,11 +38,11 @@ public final class SlipRejectingKinematics
   private final double[] dy = new double[MODULES];
   private final double[] alongX = new double[MODULES];
   private final double[] alongY = new double[MODULES];
-  private final double[] residuals = new double[MODULES];
+  private final double[] moduleResiduals = new double[MODULES];
   private final boolean[] flagged = new boolean[MODULES];
   private final int[] outlierCycles = new int[MODULES];
   private final int[] holdCycles = new int[MODULES];
-  private int modulesUsed = MODULES;
+  private int usedModules = MODULES;
   private double yawDelta;
   private double lastDx;
   private double lastDy;
@@ -74,7 +74,7 @@ public final class SlipRejectingKinematics
     }
     int all = (1 << MODULES) - 1;
     for (int i = 0; i < MODULES; i++) {
-      residuals[i] = leaveOneOut(i, all) / PERIOD;
+      moduleResiduals[i] = leaveOneOut(i, all) / PERIOD;
     }
     int agreeing = consensus();
     int reference = agreeing == 0 ? all : agreeing;
@@ -92,10 +92,10 @@ public final class SlipRejectingKinematics
       used = all;
     }
     if (!rejecting) {
-      modulesUsed = MODULES;
+      usedModules = MODULES;
       return kinematics.toTwist2d(start, end);
     }
-    modulesUsed = Integer.bitCount(used);
+    usedModules = Integer.bitCount(used);
     return new Twist2d(mean(dx, used), mean(dy, used), yawDelta);
   }
 
@@ -167,7 +167,7 @@ public final class SlipRejectingKinematics
 
   // Metres per second, each wheel's distance from the fit of the other three, along the wheel.
   public double[] residuals() {
-    return residuals.clone();
+    return moduleResiduals.clone();
   }
 
   public boolean[] slipDetected() {
@@ -175,7 +175,7 @@ public final class SlipRejectingKinematics
   }
 
   public int modulesUsed() {
-    return modulesUsed;
+    return usedModules;
   }
 
   @Override
