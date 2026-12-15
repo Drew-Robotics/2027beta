@@ -16,7 +16,7 @@ import java.util.Optional;
 import org.photonvision.EstimatedRobotPose;
 import org.photonvision.PhotonCamera;
 import org.photonvision.PhotonPoseEstimator;
-import org.photonvision.targeting.MultiTargetPNPResult;
+import org.photonvision.PhotonPoseEstimator.PoseStrategy;
 import org.photonvision.targeting.PhotonPipelineResult;
 import org.photonvision.targeting.PhotonTrackedTarget;
 import org.wpilib.fields.Field;
@@ -60,12 +60,13 @@ public final class Vision implements AutoCloseable {
     var cameras = log.getTable("Cameras");
     for (var camera : config.cameras()) {
       var cameraLog = cameras.getTable(camera.name());
-      // One sample per measurement even when it repeats the last, so the three line up.
+      // One sample per verdict even when it repeats the last, so they line up.
       cameraLog.keepDuplicates("Accepted");
       cameraLog.keepDuplicates("Reason");
       cameraLog.keepDuplicates("StdDevs");
       cameraLog.keepDuplicates("AverageTagDistance");
       cameraLog.keepDuplicates("TagCount");
+      cameraLog.keepDuplicates("Strategy");
       // Not only because every frame is a sample: a protobuf entry logged on change shrinks its
       // buffer to the last message and then drops every longer one without a word.
       cameraLog.keepDuplicates("Result");
@@ -101,9 +102,13 @@ public final class Vision implements AutoCloseable {
         feed.log().log("Result", result, PhotonPipelineResult.proto);
         feed.log().log("TagPoses", tagPoses(result.targets), Pose3d.struct);
         feed.log().log("TagCorners", corners(result.targets), Translation2d.struct);
-        feed.poses()
-            .estimateCoprocMultiTagPose(result)
-            .ifPresent(pose -> gate(feed, pose, result.getMultiTagResult().orElseThrow()));
+        var multiTag = feed.poses().estimateCoprocMultiTagPose(result);
+        if (multiTag.isPresent()) {
+          var solve = result.getMultiTagResult().orElseThrow();
+          gate(feed, multiTag.get(), solve.fiducialIDsUsed.stream().map(Short::intValue).toList());
+        } else if (config.singleTagFrames() && result.hasTargets()) {
+          singleTag(feed, result);
+        }
       }
       // PhotonLib publishes these only to NetworkTables, and a log cannot be re-projected without
       // them.
@@ -126,12 +131,30 @@ public final class Vision implements AutoCloseable {
         .toArray(Translation2d[]::new);
   }
 
-  private void gate(Feed feed, EstimatedRobotPose estimate, MultiTargetPNPResult solve) {
+  // Range and bearing to the best target, turned into the field by our own heading at capture, so
+  // the PnP rotation, and any ambiguity flip in it, is never read. PhotonLib's 1 s heading buffer
+  // is reseeded each frame so ours, which covers the 1.5 s the estimator does, is the only one.
+  private void singleTag(Feed feed, PhotonPipelineResult result) {
+    double capture = result.getTimestampSeconds();
+    var heading = estimator.headingAt(capture);
+    if (heading.isEmpty()) {
+      var log = feed.log();
+      log.log("Strategy", PoseStrategy.PNP_DISTANCE_TRIG_SOLVE.name());
+      log.log("Accepted", false);
+      log.log("Reason", "NoHeadingHistory");
+      return;
+    }
+    feed.poses().resetHeadingData(capture, heading.get());
+    feed.poses()
+        .estimatePnpDistanceTrigSolvePose(result)
+        .ifPresent(pose -> gate(feed, pose, List.of(result.getBestTarget().fiducialId)));
+  }
+
+  // Over the tags the solve used, since the frame's targets also hold any it dropped.
+  private void gate(Feed feed, EstimatedRobotPose estimate, List<Integer> tagIds) {
     double capture = estimate.timestampSeconds;
     double now = Timer.getMonotonicTimestamp();
-    // Over the tags the solve used, since the frame's targets also hold any it dropped.
-    var tags =
-        solve.fiducialIDsUsed.stream().flatMap(id -> layout.getTagPose(id).stream()).toList();
+    var tags = tagIds.stream().flatMap(id -> layout.getTagPose(id).stream()).toList();
     var robotToCamera = feed.mount().robotToCamera();
     String reason;
     if (capture > now) {
@@ -154,7 +177,9 @@ public final class Vision implements AutoCloseable {
     // With no tag in the layout the distance is infinite, and so is every std dev.
     double distance =
         PoseLimits.averageTagDistance(estimate.estimatedPose.plus(robotToCamera), tags);
-    int tagCount = solve.fiducialIDsUsed.size();
+    // One tag takes the model's single-tag branch: no height and no rotation, since the trig solve
+    // hands back our own heading on the floor.
+    int tagCount = estimate.strategy == PoseStrategy.PNP_DISTANCE_TRIG_SOLVE ? 1 : tagIds.size();
     var stdDevs = config.stdDevModel().stdDevs(distance, tagCount, feed.mount().stdDevFactor());
 
     var log = feed.log();
@@ -163,6 +188,7 @@ public final class Vision implements AutoCloseable {
     log.log("AverageTagDistance", Meters.of(distance));
     log.log("TagCount", tagCount);
     log.log("StdDevs", stdDevs.getData());
+    log.log("Strategy", estimate.strategy.name());
     log.log("Accepted", accepted);
     log.log("Reason", reason);
     if (accepted) {
