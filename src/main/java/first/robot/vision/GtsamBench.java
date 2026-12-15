@@ -56,8 +56,6 @@ public final class GtsamBench implements AutoCloseable {
       LIMIT_ARENAS
           ? List.of(new Phase("full, 2 arenas", true, true, 1, 200))
           : List.of(
-              new Phase("baseline", false, false, 0, 0),
-              new Phase("camera sim only", false, false, 1, 0),
               new Phase("odometry only", true, false, 0, 200),
               new Phase("full", true, true, 1, 200));
   private static final double PHASE_SECONDS = 60;
@@ -96,6 +94,7 @@ public final class GtsamBench implements AutoCloseable {
   private final Stats frameNanos = new Stats();
   private final Stats loopNanos = new Stats();
   private final Stats submitNanos = new Stats();
+  private final Stats readNanos = new Stats();
   private final Stats errorMetres = new Stats();
   private final AtomicInteger stepFailures = new AtomicInteger();
   private final ConcurrentLinkedQueue<Sighting> sightings = new ConcurrentLinkedQueue<>();
@@ -216,9 +215,11 @@ public final class GtsamBench implements AutoCloseable {
     }
     submitNanos.add(System.nanoTime() - submitStart);
 
+    long readStart = System.nanoTime();
     long estimateMicros = localizer.getLatestTimestamp();
-    if (estimateMicros > 0) {
-      var estimate = localizer.getLatestWorldToBody();
+    var estimate = estimateMicros > 0 ? localizer.getLatestWorldToBody() : null;
+    readNanos.add(System.nanoTime() - readStart);
+    if (estimate != null) {
       errorMetres.add(
           estimate.getTranslation().getDistance(truePose(estimateMicros * 1000).getTranslation()));
     }
@@ -235,7 +236,8 @@ public final class GtsamBench implements AutoCloseable {
     peakRssMb = 0;
     stepFailures.set(0);
     sightings.clear();
-    for (var stats : List.of(stepNanos, frameNanos, loopNanos, submitNanos, errorMetres)) {
+    for (var stats :
+        List.of(stepNanos, frameNanos, loopNanos, submitNanos, readNanos, errorMetres)) {
       stats.clear();
     }
     startRssMb = rssMb();
@@ -379,7 +381,7 @@ public final class GtsamBench implements AutoCloseable {
     System.out.printf(
         "[GtsamBench] localizer=%b cameras=%d odometryHz=%.0f tags=%d stepFailures=%d peakRssMb=%d"
             + " | step ms %s"
-            + " | frame sim ms %s | loop ms %s | submit ms %s | error m %s%n",
+            + " | frame sim ms %s | loop ms %s | submit ms %s | read ms %s | error m %s%n",
         phase.localizer(),
         phase.cameras(),
         phase.odometryHz(),
@@ -390,6 +392,7 @@ public final class GtsamBench implements AutoCloseable {
         frameNanos.summary(1e6),
         loopNanos.summary(1e6),
         submitNanos.summary(1e6),
+        readNanos.summary(1e6),
         errorMetres.summary(1));
   }
 
