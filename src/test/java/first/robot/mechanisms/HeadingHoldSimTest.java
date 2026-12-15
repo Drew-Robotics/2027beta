@@ -32,10 +32,6 @@ import org.wpilib.units.Measure;
 // The real drive mechanism on the ADR 0016 plant at its own centre of mass, so wheels slip. The
 // plant's modules are identical, so pure translation never yaws by itself, and the disturbance is
 // a shove on one corner.
-//
-// The gyro the hold reads is the true heading drifting at GYRO_SIM_DRIFT, as Drive.updateSim
-// writes it, rather than the Pigeon's own sim: that publishes on the wall clock, and a test
-// running faster than real time reads it a different number of loops late on every run.
 class HeadingHoldSimTest {
   private static final double LOOP = Constants.LOOP_PERIOD.in(Seconds);
   // Field centre is open floor for metres in every direction.
@@ -62,7 +58,7 @@ class HeadingHoldSimTest {
   private static MockTelemetryBackend backend;
 
   private double now;
-  private double driftRadians;
+  private Rotation2d driverOffset;
   private double yawRate;
 
   @BeforeAll
@@ -102,7 +98,7 @@ class HeadingHoldSimTest {
       step();
     }
     now = 0;
-    driftRadians = 0;
+    driverOffset = trueHeading().minus(gyroYaw());
     yawRate = 0;
   }
 
@@ -211,20 +207,19 @@ class HeadingHoldSimTest {
     SimHooks.stepTiming(LOOP);
     now += LOOP;
     yawRate = trueHeading().minus(before).getRadians() / LOOP;
-    driftRadians += DriveConstants.GYRO_SIM_DRIFT.in(RadiansPerSecond) * LOOP;
   }
 
   private void holding(HeadingHold hold, ChassisVelocities velocities) {
-    drive.driveHoldingHeading(hold, velocities, driverHeading(), gyroYaw(), yawRate);
+    drive.driveHoldingHeading(hold, velocities, driverHeading());
   }
 
-  private Rotation2d gyroYaw() {
-    return trueHeading().plus(Rotation2d.fromRadians(driftRadians));
-  }
-
-  // Seeded at the start, so the driver's heading is the gyro's.
+  // Seeded at the start, as the driver's heading is from the estimate.
   private Rotation2d driverHeading() {
-    return gyroYaw();
+    return gyroYaw().plus(driverOffset);
+  }
+
+  private static Rotation2d gyroYaw() {
+    return drive.getGyroOrientation().toRotation2d();
   }
 
   private static Rotation2d trueHeading() {

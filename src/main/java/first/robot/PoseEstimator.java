@@ -38,9 +38,8 @@ public final class PoseEstimator {
           Double.POSITIVE_INFINITY,
           Double.POSITIVE_INFINITY);
 
-  // PoseEstimator3d's own BUFFER_DURATION, which is private: it drops a measurement captured longer
-  // than this before its newest odometry.
-  private static final double BUFFER_SECONDS = 1.5;
+  private static final double BUFFER_SECONDS = DriveConstants.ESTIMATOR_BUFFER.in(Seconds);
+  private static final double LOOP_SECONDS = Constants.LOOP_PERIOD.in(Seconds);
 
   private record Accepted(double timestamp, Pose3d pose, Matrix<N4, N1> stdDevs) {}
 
@@ -65,6 +64,7 @@ public final class PoseEstimator {
   // capture order, to hand back after a measurement that arrives late.
   private final List<Accepted> accepted = new ArrayList<>();
   private double newestOdometry = Double.NaN;
+  private double lastOdometry = Double.POSITIVE_INFINITY;
   private long replays;
 
   public PoseEstimator(
@@ -76,8 +76,6 @@ public final class PoseEstimator {
     this(kinematics, gyroHeading, modulePositions, bootPose, log, true);
   }
 
-  // Only the fused estimate leaves slipping wheels out. Odometry-only stays WPILib's, the plain
-  // wheel record that the fused estimate's gap from it is measured against.
   public PoseEstimator(
       SwerveDriveKinematics kinematics,
       Rotation3d gyroHeading,
@@ -95,17 +93,9 @@ public final class PoseEstimator {
         rejectSlip);
   }
 
+  // Only the fused estimate leaves slipping wheels out. Odometry-only stays WPILib's, the plain
+  // wheel record that the fused estimate's gap from it is measured against.
   PoseEstimator(
-      SwerveDriveKinematics kinematics,
-      Rotation3d gyroHeading,
-      SwerveModulePosition[] modulePositions,
-      Pose2d bootPose,
-      TelemetryTable log,
-      DoubleSupplier monotonicClock) {
-    this(kinematics, gyroHeading, modulePositions, bootPose, log, monotonicClock, true);
-  }
-
-  private PoseEstimator(
       SwerveDriveKinematics kinematics,
       Rotation3d gyroHeading,
       SwerveModulePosition[] modulePositions,
@@ -148,7 +138,11 @@ public final class PoseEstimator {
     // estimators are also keyed identically.
     double now = clock.getAsDouble();
     var yaw = gyroHeading.toRotation2d();
-    slipRejecting.setGyroYawDelta(yaw.minus(gyroYaw).getRadians());
+    // Never shorter than one loop: an overrun is a longer cycle, but a short one is only jitter,
+    // or a test feeding odometry faster than the real clock it reads.
+    double cycle = Math.max(now - lastOdometry, LOOP_SECONDS);
+    slipRejecting.startCycle(yaw.minus(gyroYaw).getRadians(), cycle);
+    lastOdometry = now;
     gyroYaw = yaw;
     fused.updateWithTime(now, gyroHeading, modulePositions);
     odometryOnly.updateWithTime(now, gyroHeading, modulePositions);

@@ -38,9 +38,8 @@ public final class HolonomicPathFollower implements PathFollower {
     }
   }
 
-  // The path clock stops once the tracking error has stayed above `above` for `after`, and starts
-  // again as soon as it is under `resumeBelow`. A pause that adds up to `cap` ends the path.
-  public record Pause(Distance above, Time after, Distance resumeBelow, Time cap) {
+  // A pause that adds up to maxPaused ends the path.
+  public record Pause(Distance pauseAbove, Time pauseAfter, Distance resumeBelow, Time maxPaused) {
     public static final Pause NEVER =
         new Pause(
             Meters.of(Double.POSITIVE_INFINITY),
@@ -122,14 +121,14 @@ public final class HolonomicPathFollower implements PathFollower {
       }
       return;
     }
-    if (trackingError <= pause.above().in(Meters)) {
+    if (trackingError <= pause.pauseAbove().in(Meters)) {
       aboveSince = Double.NaN;
       return;
     }
     if (Double.isNaN(aboveSince)) {
       aboveSince = now;
     }
-    if (now - aboveSince >= pause.after().in(Seconds)) {
+    if (now - aboveSince >= pause.pauseAfter().in(Seconds)) {
       paused = true;
       pausedSince = now;
       aboveSince = Double.NaN;
@@ -179,7 +178,7 @@ public final class HolonomicPathFollower implements PathFollower {
     double now = clockSeconds.getAsDouble();
     return !reachedEnd()
         && (pathSeconds(now) >= trajectory.duration() + config.timeoutMargin().in(Seconds)
-            || pausedSeconds(now) >= config.pause().cap().in(Seconds));
+            || pausedSeconds(now) >= config.pause().maxPaused().in(Seconds));
   }
 
   private boolean reachedEnd() {

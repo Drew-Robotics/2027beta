@@ -187,7 +187,8 @@ class AmbiguityFlipTest {
             .toPose2d();
     double error = measurement.getTranslation().getDistance(parked.getTranslation());
     assertTrue(error < TRANSLATION_TOLERANCE, "measured " + error + " m from the true pose");
+    // The heading is the gyro's, which GYRO_SIM_DRIFT has moved one Pigeon step by now.
     assertEquals(
-        0, measurement.getRotation().minus(parked.getRotation()).getRadians(), 1e-9, "heading");
+        0, measurement.getRotation().minus(parked.getRotation()).getRadians(), 1e-4, "heading");
   }
 }

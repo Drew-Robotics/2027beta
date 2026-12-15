@@ -255,16 +255,16 @@ public final class DriveConstants {
   public static final Matrix<N4, N1> STATE_STD_DEVS = VecBuilder.fill(0.1, 0.1, 0.1, 0.1);
 
   // A wheel this far from the rigid-body fit of the other three is slipping: three times the
-  // simulated FigureEight's quiet p99.9 of 0.040 m/s. [unverified] on carpet; see ADR 0012.
+  // simulated FigureEight's quiet p99.9 of 0.040 m/s. [unverified] on carpet; see ADR 0020.
   public static final LinearVelocity SLIP_RESIDUAL_LIMIT = MetersPerSecond.of(0.12);
   // Robot loops: 10 ms to flag, and held 5 ms after the wheel agrees again.
   public static final int SLIP_ONSET_CYCLES = 2;
   public static final int SLIP_HOLD_CYCLES = 1;
 
-  // SwerveDrivePoseEstimator3d keeps its own 1.5 s of odometry and drops anything older, and its
-  // BUFFER_DURATION is private so this cannot be read off it. Shorter here is a second staleness
-  // cutoff carrying a different number from the one the estimator enforces.
-  public static final Time YAW_RATE_HISTORY = Seconds.of(1.5);
+  // PoseEstimator3d keeps 1.5 s of odometry and drops a measurement captured longer ago, and its
+  // BUFFER_DURATION is private so this cannot be read off it. The yaw-rate history and the
+  // replay window both cover exactly this; a shorter one is a second staleness cutoff.
+  public static final Time ESTIMATOR_BUFFER = Seconds.of(1.5);
 
   // A pose estimator tuned against a gyro that never wanders is tuned against a robot that does
   // not exist. Roughly a degree a minute, which is the order a Pigeon2 drifts at.
@@ -356,10 +356,7 @@ public final class DriveConstants {
   // Metres per second of correction per metre of error, and radians per second per radian. No path
   // has been driven on a chassis; the gains are a starting point that a bring-up replaces, and the
   // margin is the worst settling time the simulated paths take past their own duration, rounded up.
-  // The pause sits well above the 0.1 m the hardest simulated path peaks at, so a clean run never
-  // trips it. A second's hold costs about 1.8 s of pause in sim, because the robot lags and pauses
-  // again a few times while it gets back up to the plan's speed; the cap leaves room for that and
-  // still lets a 20 s auto give up on one pinned path and run the next.
+  // The pause is ADR 0011's.
   public static final HolonomicPathFollower.Config PATH_FOLLOWER =
       new HolonomicPathFollower.Config(
           5.0,
@@ -371,31 +368,28 @@ public final class DriveConstants {
           new HolonomicPathFollower.Pause(
               Meters.of(0.25), Seconds.of(0.1), Meters.of(0.10), Seconds.of(3)));
 
-  // Tighter than the path follower's, because this is the command that puts the robot on a
-  // scoring pose rather than near the start of the next path. The limits sit well under
-  // MAX_VELOCITY, which is the nameplate, so the profile plans nothing the chassis cannot do with
-  // a spin on top. The gains are a starting point: nothing has been aligned on a chassis.
-  //
-  // The linear feedforward fades over the last 5 mm, not 6328's 1 to 5 cm. At SIM_GAINS' drive
-  // kP the wheels brake on the acceleration feedforward, and with it faded from 5 cm the robot
-  // coasts 1.5 to 2 cm through the target. Widen it once a chassis has a stiffer velocity loop.
+  // The limits sit well under MAX_VELOCITY, which is the nameplate, so the profile plans nothing
+  // the chassis cannot do with a spin on top. The gains are a starting point: nothing has been
+  // aligned on a chassis. The tolerances and the 5 mm feedforward fade are ADR 0021's.
   public static final DriveToPoseController.Config DRIVE_TO_POSE =
       new DriveToPoseController.Config(
-          8.0,
-          5.0,
-          MetersPerSecond.of(3.5),
-          MetersPerSecondPerSecond.of(3),
-          RadiansPerSecond.of(6),
-          RadiansPerSecondPerSecond.of(15),
-          Meters.of(0),
-          Meters.of(0.005),
-          Degrees.of(0.5),
-          Degrees.of(3),
-          Meters.of(0.01),
-          Degrees.of(0.5),
+          new DriveToPoseController.Translation(
+              8.0,
+              MetersPerSecond.of(3.5),
+              MetersPerSecondPerSecond.of(3),
+              Meters.of(0),
+              Meters.of(0.005),
+              Meters.of(0.01),
+              Meters.of(0.3)),
+          new DriveToPoseController.Heading(
+              5.0,
+              RadiansPerSecond.of(6),
+              RadiansPerSecondPerSecond.of(15),
+              Degrees.of(0.5),
+              Degrees.of(3),
+              Degrees.of(0.5),
+              Degrees.of(15)),
           Seconds.of(0.1),
-          Meters.of(0.3),
-          Degrees.of(15),
           Seconds.of(1));
 
   public record DriveMotorGains(double kP, double kS, double kV) {}
