@@ -20,4 +20,6 @@ Every camera property is a placeholder for an OV9281-class camera until the real
 
 Vision simulation runs in desktop simulation and in tests, not on the bench Pi.
 
+PhotonLib publishes only to NetworkTables, so the vision code logs each camera's result through telemetry itself (ADR 0005).
+
 Teleop's **driver heading** is the gyro plus an offset `PoseEstimator` keeps beside the estimate, never the estimate itself, so a vision update cannot turn the driver's forward; `resetPose` sets that offset as well as the pose.
