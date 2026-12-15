@@ -44,7 +44,7 @@ import org.wpilib.util.runtime.RuntimeLoader;
 // the optimize run on threads dropped to normal scheduling: a thread inherits the robot loop's
 // real-time policy, and busy real-time threads starved the bench into a watchdog reset.
 public final class GtsamBench implements AutoCloseable {
-  public static final boolean ENABLED = true;
+  public static final boolean ENABLED = false;
 
   // Memory diagnosis: A runs each piece alone with default malloc, B the full run with two arenas.
   private static final boolean LIMIT_ARENAS = false;
