@@ -1,6 +1,6 @@
 ---
 name: analyze-match
-description: "Analyze a robot WPILOG: a match, a bench run, a sim or CI log. Use when asked what the robot did, why something went wrong on the field, or to compare two runs."
+description: "Analyze a robot WPILOG: a match, a bench run, a sim or CI log. Use when asked what the robot did, why something went wrong on the field, what a camera saw, or to compare two runs."
 ---
 
 The `.wpilog` is the whole record of a run: there is no replay. Answer from it by writing your own Python against the vendored reader beside this file, [`datalog.py`](datalog.py). Run scripts with `python -I`, keep them in the scratchpad, and pass the log path as an argument.
@@ -16,6 +16,7 @@ The `.wpilog` is the whole record of a run: there is no replay. Answer from it b
 
 ```python
 import mmap, sys
+
 sys.path.insert(0, ".claude/skills/analyze-match")
 from datalog import DataLogReader
 
@@ -36,6 +37,7 @@ with open(sys.argv[1], "rb") as f:
 - **A signal that never ran has no entry at all**, not an empty one. Fewer entries than the code logs is evidence about the run.
 - **Structs** carry their schema in the file under `/.schema/struct:<Name>`. Every geometry type is little-endian doubles all the way down: `Pose2d` is `x, y, radians`; `Pose3d` is `x, y, z` then quaternion `w, x, y, z`; `SwerveModuleVelocity` is `velocity, radians`; `ChassisVelocities` is `vx, vy, omega`. A `struct:Name[]` is those back to back. Read the schema from the log, then `struct.unpack`.
 - **`DS:controlWord`** is the one bitfield struct, and the only enable signal. Read it as a uint64 (`getInteger() & (2**64 - 1)`): bits 0-55 opmode hash, 56-57 mode (1 autonomous, 2 teleoperated, 3 utility), 58 enabled, 59 e-stop, 60 FMS attached, 61 DS attached.
+- **A camera's `Result`** is protobuf too; [`photon_result.py`](photon_result.py) decodes it.
 - **`/Telemetry/Commands/Scheduler`** is protobuf, with its `FileDescriptorProto` under `/.schema/proto:protobuf_commands.proto`. `Commands/Events/*` answers most ordering questions without decoding it.
 
 ## Bucket, then zoom
@@ -71,7 +73,8 @@ Paths are the file's, with the `/Telemetry` root our backend adds. The `DS:*` en
 
 **Did it go where we told it?**
 - `/Telemetry/Drive/Following/{AlongTrackError,CrossTrackError,HeadingError}` while a path runs, with `Setpoint` and `TimedOut`.
-- `/Telemetry/Drive/Odometry/EstimatedPose` against `OdometryOnlyPose` shows what vision changed; `/Telemetry/Drive/Vision/{Measurement,Residual,Age,StdDevs}` are the measurements themselves. `/Telemetry/Sim/TruePose` exists only in simulation, and is a `Pose3d`: height, pitch and roll as well as x, y and heading.
+- `/Telemetry/Drive/Odometry/EstimatedPose` against `OdometryOnlyPose` shows what vision changed. `/Telemetry/Sim/TruePose` exists only in simulation, and is a `Pose3d`: height, pitch and roll as well as x, y and heading.
+- **Vision**: the estimate over the field, a jump in it, a tag a camera missed, a render of what a camera saw. Read [`vision.md`](vision.md) first; it has the signals and the tools that decode, plot and render them.
 - `/Telemetry/Drive/Modules/DesiredStates` against `MeasuredStates`, and per corner `SteerSetpoint` against `SteerAngle` and `SteerAbsolute`. `Chassis/DesiredVelocities` against `MeasuredVelocities`.
 - `/Telemetry/Auto/*`: `RoutineName`, `PlannedPath`, `Complete`, `TimeElapsed`.
 
