@@ -144,6 +144,7 @@ class PoseEstimatorTest {
     advance(SETTLE);
     double captured = Timer.getMonotonicTimestamp();
     advance(SETTLE);
+    var odometryBefore = estimator.getOdometryOnlyPose();
 
     estimator.visionUpdate(
         new Pose3d(new Pose2d(1, 0, Rotation2d.ZERO)),
@@ -151,9 +152,8 @@ class PoseEstimatorTest {
         VecBuilder.fill(0.1, 0.1, 0.1, 0.1));
 
     assertEquals(
-        0,
-        estimator.getOdometryOnlyPose().getX(),
-        1e-9,
+        odometryBefore,
+        estimator.getOdometryOnlyPose(),
         "the odometry-only estimate was told about vision");
     assertTrue(
         estimator.getEstimatedPose().getX() > 0.1,

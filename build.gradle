@@ -197,6 +197,8 @@ tasks.withType(Test).configureEach {
     // the JVM, and the next class to want its own gets the first one's.
     forkEvery = 1
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
+    // quickbuf, under WPILib's protobuf, still reads arrays through sun.misc.Unsafe.
+    jvmArgs '--sun-misc-unsafe-memory-access=allow'
 }
 
 // The characterisation harness, pointed at a file a human can drag into the SysId analyser rather
