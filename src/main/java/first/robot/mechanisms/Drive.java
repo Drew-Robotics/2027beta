@@ -31,7 +31,6 @@ import first.robot.FieldConstants;
 import first.robot.Hardware;
 import first.robot.HolonomicPathFollower;
 import first.robot.PlannedPath;
-import first.robot.WheelForces;
 import first.robot.sim.CameraView;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SwerveDriveSim;
@@ -70,6 +69,7 @@ import org.wpilib.system.Timer;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
+import org.wpilib.units.measure.Time;
 import org.wpilib.units.measure.Voltage;
 import org.wpilib.util.function.BooleanConsumer;
 
@@ -93,6 +93,7 @@ public class Drive implements Mechanism {
   private final TelemetryTable characterisationLog;
   private final TelemetryTable autoLog;
   private final TelemetryTable simLog;
+  private final TelemetryTable headingHoldLog;
   private final Scheduler scheduler;
   private final SysIdRoutine driveCharacterisation;
   private final SysIdRoutine steerCharacterisation;
@@ -145,6 +146,7 @@ public class Drive implements Mechanism {
     followingLog = log.getTable("Following");
     alignmentLog = log.getTable("StartAlignment");
     characterisationLog = log.getTable("Characterisation");
+    headingHoldLog = log.getTable("HeadingHold");
 
     gains = DriveConstants.gains();
     var corners = corners(config);
@@ -290,17 +292,13 @@ public class Drive implements Mechanism {
 
           var follower =
               new HolonomicPathFollower(
-                  path.trajectory(),
-                  pose,
-                  Timer::getTimestamp,
-                  DriveConstants.PATH_FOLLOWER,
-                  followingLog);
+                  path, pose, Timer::getTimestamp, DriveConstants.PATH_FOLLOWER, followingLog);
           autoLog.log("PlannedPath", follower.plannedPath(), Pose2d.struct);
 
-          coroutine.fork(drivePlanned(follower, path.forces()));
-          var result = coroutine.waitUntil(follower::isFinished, follower.timeout());
-          pathTimedOut = result.timedOut();
-          followingLog.log("TimedOut", result.timedOut());
+          coroutine.fork(drivePlanned(follower));
+          coroutine.waitUntil(follower::isFinished);
+          pathTimedOut = follower.timedOut();
+          followingLog.log("TimedOut", pathTimedOut);
         })
         .whenCanceled(this::stopModules)
         .named("Drive.FollowPath[" + pathName + "]");
@@ -309,20 +307,20 @@ public class Drive implements Mechanism {
   // The estimator's heading, not the driver's. A follower whose error is measured against the
   // estimate has to be converted back in that same frame; driverControl stays off it so a driver's
   // forward does not jump when a vision update moves the estimate.
-  private Command drivePlanned(HolonomicPathFollower follower, WheelForces forces) {
+  private Command drivePlanned(HolonomicPathFollower follower) {
     return run(coroutine -> {
           while (true) {
             var heading = pose.get().getRotation();
             var velocities = follower.nextFieldRelativeVelocities().toRobotRelative(heading);
             var accelerations = follower.currentAcceleration().toRobotRelative(heading);
-            double seconds = follower.setpointSeconds();
             var states = moduleTargets(velocities);
             // The two-argument form, always: toWheelAccelerations hardcodes omega = 0 and drops
             // the centripetal term, which dominates during exactly the manoeuvre this is for.
             var moduleAccelerations =
                 kinematics.toSwerveModuleAccelerations(accelerations, velocities.omega);
             for (int i = 0; i < MODULES; i++) {
-              modules[i].setTarget(states[i], moduleAccelerations[i], forces.at(seconds, i));
+              modules[i].setTarget(
+                  states[i], moduleAccelerations[i], follower.currentWheelForce(i));
             }
             coroutine.yield();
           }
@@ -661,15 +659,70 @@ public class Drive implements Mechanism {
     // Read every loop: the alliance arrives after the Driver Station does, and latching it at
     // construction hands a red driver blue controls for the whole match.
     return run(coroutine -> {
+          // A local, so a cancel clears it and an auto's heading is never carried into teleop.
+          var hold = new HeadingHold();
           while (true) {
-            setOpenLoopVelocities(
-                driverVelocities(driver, FieldConstants.onRed())
-                    .toRobotRelative(driverHeading.get()));
+            driveHoldingHeading(
+                hold,
+                driverVelocities(driver, FieldConstants.onRed()),
+                driverHeading.get(),
+                getGyroOrientation().toRotation2d(),
+                gyro.getAngularVelocityZWorld().getValue().in(RadiansPerSecond));
             coroutine.yield();
           }
         })
-        .whenCanceled(this::stopModules)
+        .whenCanceled(
+            () -> {
+              stopModules();
+              headingHoldLog.log("Active", false);
+              headingHoldLog.log("Omega", RadiansPerSecond.zero());
+            })
         .named("Drive.DriverControl");
+  }
+
+  // One loop of driverControl, open to a test that has no gamepad to hand it. The gyro arrives as
+  // arguments because the Phoenix sim publishes on the wall clock, so a test running faster than
+  // real time reads it a varying number of loops late.
+  void driveHoldingHeading(
+      HeadingHold hold,
+      ChassisVelocities fieldVelocities,
+      Rotation2d driverHeading,
+      Rotation2d yaw,
+      double yawRateRadPerSec) {
+    var velocities =
+        teleopVelocities(
+            hold, fieldVelocities, yaw, yawRateRadPerSec, driverHeading, Timer.getTimestamp());
+    setOpenLoopVelocities(velocities);
+
+    var target = hold.isActive() ? Rotation2d.fromRadians(hold.target()) : yaw;
+    headingHoldLog.log("Active", hold.isActive());
+    headingHoldLog.log("Target", target, Rotation2d.struct);
+    headingHoldLog.log("DriverTarget", target.plus(driverHeading.minus(yaw)), Rotation2d.struct);
+    headingHoldLog.log("Error", target.minus(yaw).getMeasure());
+    headingHoldLog.log(
+        "Omega",
+        RadiansPerSecond.of(hold.isActive() ? velocities.omega - fieldVelocities.omega : 0));
+  }
+
+  // Robot-relative. The hold's omega joins the driver's before the wheels are desaturated, so a
+  // full translation leaves it a share rather than none.
+  static ChassisVelocities teleopVelocities(
+      HeadingHold hold,
+      ChassisVelocities fieldVelocities,
+      Rotation2d gyroYaw,
+      double yawRateRadPerSec,
+      Rotation2d driverHeading,
+      double nowSeconds) {
+    double omega =
+        hold.update(
+            gyroYaw.getRadians(),
+            yawRateRadPerSec,
+            fieldVelocities.vx != 0 || fieldVelocities.vy != 0,
+            fieldVelocities.omega != 0,
+            nowSeconds);
+    return new ChassisVelocities(
+            fieldVelocities.vx, fieldVelocities.vy, fieldVelocities.omega + omega)
+        .toRobotRelative(driverHeading);
   }
 
   private NeedsNameBuilderStage robotRelative(
@@ -856,6 +909,14 @@ public class Drive implements Mechanism {
     physics.resetPose(pose);
     // Being carried is not rotation the gyro should report.
     lastTrueRotation = pose.getRotation();
+  }
+
+  // Does nothing on a robot. A field-frame force at a robot-relative point, as something hitting
+  // it.
+  public void shoveInSim(double fxNewtons, double fyNewtons, Translation2d at, Time duration) {
+    if (physics != null) {
+      physics.applyExternalForce(fxNewtons, fyNewtons, at.getX(), at.getY(), duration.in(Seconds));
+    }
   }
 
   public void simulationStart() {
