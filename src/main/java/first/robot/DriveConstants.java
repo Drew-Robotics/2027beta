@@ -225,6 +225,25 @@ public final class DriveConstants {
   // chosen: over their plotted range this reproduces it to within the width of their line.
   public static final double DRIVER_CURVE_WIDTH = 0.35;
 
+  // Teleop's heading hold: omega = kP * error - kD * yaw rate, per second and per (rad/s). 6328's
+  // gains, which they run on a drive base of this size.
+  public static final double HEADING_HOLD_KP = 6.0;
+  public static final double HEADING_HOLD_KD = 0.05;
+
+  // A quarter of full right stick, so a hold that has gone wrong cannot spin the robot the way a
+  // driver can.
+  public static final AngularVelocity HEADING_HOLD_MAX_OMEGA = DRIVER_MAX_ANGULAR_VELOCITY.div(4);
+
+  // How far the target may sit from the measured heading. A hit that turns the robot further drags
+  // the target with it, so the hold gives way to a shove instead of swinging back through it.
+  // 971's width.
+  public static final Angle HEADING_HOLD_CLIP = Radians.of(0.1);
+
+  // After the right stick is released, the heading is captured once the robot turns slower than
+  // this, or once the timeout has passed, whichever is first. 254's numbers.
+  public static final AngularVelocity HEADING_HOLD_CAPTURE_RATE = DegreesPerSecond.of(10);
+  public static final Time HEADING_HOLD_CAPTURE_TIMEOUT = Seconds.of(0.25);
+
   // A SPARK told to apply a voltage holds it against battery sag, so the driver's stick means the
   // same wheel speed at the end of a match as at the start.
   public static final Voltage NOMINAL_VOLTAGE = Volts.of(12);
@@ -336,9 +355,20 @@ public final class DriveConstants {
   // Metres per second of correction per metre of error, and radians per second per radian. No path
   // has been driven on a chassis; the gains are a starting point that a bring-up replaces, and the
   // margin is the worst settling time the simulated paths take past their own duration, rounded up.
+  // The pause sits well above the 0.1 m the hardest simulated path peaks at, so a clean run never
+  // trips it. A second's hold costs about 1.8 s of pause in sim, because the robot lags and pauses
+  // again a few times while it gets back up to the plan's speed; the cap leaves room for that and
+  // still lets a 20 s auto give up on one pinned path and run the next.
   public static final HolonomicPathFollower.Config PATH_FOLLOWER =
       new HolonomicPathFollower.Config(
-          5.0, 5.0, 5.0, Meters.of(0.05), Degrees.of(2), Seconds.of(2));
+          5.0,
+          5.0,
+          5.0,
+          Meters.of(0.05),
+          Degrees.of(2),
+          Seconds.of(2),
+          new HolonomicPathFollower.Pause(
+              Meters.of(0.25), Seconds.of(0.1), Meters.of(0.10), Seconds.of(3)));
 
   public record DriveMotorGains(double kP, double kS, double kV) {}
 

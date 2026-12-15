@@ -268,6 +268,35 @@ class SwerveDriveSimTest {
         "the robot is not going where its wheels point: " + sim.trueVelocity());
   }
 
+  // Across the wheels, which only the tyres' grip holds.
+  @Test
+  void aPushTheTyresCanHoldDoesNotMoveARobotAtRest() {
+    sim.applyExternalForce(0, 0.5 * grip(), 1);
+
+    advance(Seconds.of(1));
+
+    assertEquals(0, sim.truePose().getY(), 0.005, "the tyres gave way under half their grip");
+  }
+
+  // Along the wheels, which roll against nothing but a shorted motor. Pushed for half a second,
+  // the robot rolls, and once the push is over the motors brake it to a stop.
+  @Test
+  void aPushAlongTheWheelsRollsTheRobotOnlyForAsLongAsItLasts() {
+    sim.applyExternalForce(0.3 * grip(), 0, 0.5);
+
+    advance(Seconds.of(0.5));
+    double pushedTo = sim.truePose().getX();
+    assertTrue(pushedTo > 0.1, "the push rolled the robot only " + pushedTo + " m");
+
+    advance(Seconds.of(1.5));
+    assertEquals(0, sim.trueVelocity().vx, 0.01, "the robot is still being pushed");
+    assertEquals(0, sim.truePose().getY(), 0.005, "a push along x moved the robot sideways");
+  }
+
+  private double grip() {
+    return config.wheelFriction() * config.mass().in(Kilograms) * 9.81;
+  }
+
   // Driven into the wall, the body stops and the wheels stop with it: grip is well above what the
   // motors push with, so nothing spins. Each motor sits at its current limit.
   @Test

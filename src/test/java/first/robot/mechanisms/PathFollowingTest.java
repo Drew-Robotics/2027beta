@@ -4,6 +4,7 @@
 
 package first.robot.mechanisms;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.Meters;
@@ -19,7 +20,6 @@ import first.robot.HolonomicPathFollower;
 import first.robot.PlannedPath;
 import first.robot.PoseEstimator;
 import first.robot.TrajectoryLoader;
-import first.robot.WheelForces;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SimModuleState;
 import first.robot.sim.SwerveDriveSim;
@@ -31,8 +31,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.internal.UnitTelemetry;
+import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
 import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
@@ -178,7 +180,7 @@ class PathFollowingTest {
     double started = now;
     var follower =
         new HolonomicPathFollower(
-            trajectory,
+            path,
             () -> physics.truePose().toPose2d(),
             () -> now,
             DriveConstants.PATH_FOLLOWER,
@@ -187,14 +189,16 @@ class PathFollowingTest {
     double worstAlongTrack = 0;
     double worstCrossTrack = 0;
     double worstHeadingError = 0;
+    boolean paused = false;
     double deadline = started + trajectory.duration() + margin.in(Seconds);
     odometry =
         new PoseEstimator(
             kinematics, gyroHeading(), modulePositions(), trajectory.start().pose, log);
     while (!follower.isFinished() && now < deadline) {
       Arrays.fill(slipping, false);
-      step(follower, path.forces());
+      step(follower);
       now += LOOP;
+      paused |= follower.isPaused();
       odometry.odometryUpdate(gyroHeading(), modulePositions());
       odometry.log();
       slipped.add(slipping.clone());
@@ -208,6 +212,8 @@ class PathFollowingTest {
     assertTrue(
         follower.isFinished(),
         pathName + " was still not done " + now + " s in, against a deadline of " + deadline);
+    assertFalse(follower.timedOut(), pathName + " timed out");
+    assertFalse(paused, pathName + " paused its clock on a clean run");
     assertTrue(
         worstAlongTrack <= maxTrackError.in(Meters),
         pathName + " ran " + worstAlongTrack + " m behind or ahead of the path at its worst");
@@ -217,6 +223,111 @@ class PathFollowingTest {
     assertTrue(
         worstHeadingError <= maxHeadingError.in(Radians),
         pathName + " ran " + worstHeadingError + " rad off the path's heading at its worst");
+  }
+
+  // Held still for a second just before the bend, as a defender would. Paused, the follower waits
+  // on the bend and drives it once let go; unpaused, its setpoint has gone round the corner and the
+  // robot is pulled across the inside of it.
+  @Test
+  void aRobotHeldBeforeTheBendDrivesTheBendOnceLetGo() {
+    var held = driveHeld(DriveConstants.PATH_FOLLOWER);
+
+    assertTrue(held.paused(), "holding the robot never paused the path");
+    assertTrue(held.finished(), "a held robot never finished the path");
+    assertFalse(held.timedOut(), "a held robot timed out");
+    assertTrue(
+        held.worstOffPathAfterResume() < 0.15,
+        "after letting go, the robot ran " + held.worstOffPathAfterResume() + " m off the path");
+  }
+
+  @Test
+  void withoutThePauseTheSameRobotCutsTheCorner() {
+    var held = driveHeld(DriveConstants.PATH_FOLLOWER.withPause(HolonomicPathFollower.Pause.NEVER));
+
+    assertTrue(
+        held.worstOffPath() > 0.5,
+        "an unpaused follower stayed within " + held.worstOffPath() + " m of the path");
+  }
+
+  private record HeldRun(
+      boolean finished,
+      boolean timedOut,
+      boolean paused,
+      double worstOffPath,
+      double worstOffPathAfterResume) {}
+
+  private static final double HOLD_FROM = 0.4;
+  private static final double HOLD_FOR = 1.0;
+  // Newtons per metre per second, and newtons: a defender that gives at two centimetres a second
+  // under everything the drive can push with, and stops no harder than this chassis can take
+  // without tipping.
+  private static final double HOLD_DAMPING = 20_000;
+  private static final double HOLD_MAX = 1_000;
+
+  private HeldRun driveHeld(HolonomicPathFollower.Config config) {
+    var path = load("SweepLeft");
+    var trajectory = path.trajectory();
+    physics.resetPose(trajectory.start().pose);
+    align(Drive.startAngles(kinematics, path));
+
+    double started = now;
+    var follower =
+        new HolonomicPathFollower(
+            path, () -> physics.truePose().toPose2d(), () -> now, config, log);
+    var planned = follower.plannedPath();
+
+    boolean held = false;
+    boolean paused = false;
+    boolean released = false;
+    boolean resumed = false;
+    double worstOffPath = 0;
+    double worstOffPathAfterResume = 0;
+    double deadline = started + trajectory.duration() + 10;
+    while (!follower.isFinished() && now < deadline) {
+      double heldFor = now - started - HOLD_FROM;
+      if (heldFor >= 0 && heldFor < HOLD_FOR) {
+        hold();
+        held = true;
+      } else if (held) {
+        released = true;
+      }
+      step(follower);
+      now += LOOP;
+      paused |= follower.isPaused();
+      resumed |= released && !follower.isPaused();
+      double offPath = distanceFrom(planned, physics.truePose().toPose2d().getTranslation());
+      worstOffPath = Math.max(worstOffPath, offPath);
+      if (resumed) {
+        worstOffPathAfterResume = Math.max(worstOffPathAfterResume, offPath);
+      }
+    }
+    return new HeldRun(
+        follower.isFinished(), follower.timedOut(), paused, worstOffPath, worstOffPathAfterResume);
+  }
+
+  private void hold() {
+    var velocity = physics.trueVelocity();
+    var heading = physics.truePose().toPose2d().getRotation();
+    var fieldVelocity = new Translation2d(velocity.vx, velocity.vy).rotateBy(heading);
+    var force = fieldVelocity.times(-HOLD_DAMPING);
+    if (force.getNorm() > HOLD_MAX) {
+      force = force.times(HOLD_MAX / force.getNorm());
+    }
+    physics.applyExternalForce(force.getX(), force.getY(), LOOP);
+  }
+
+  // To the nearest point on the polyline through the planned poses, not the nearest pose: the
+  // samples are up to 0.13 m apart at speed.
+  private static double distanceFrom(Pose2d[] planned, Translation2d point) {
+    double nearest = Double.POSITIVE_INFINITY;
+    for (int i = 0; i + 1 < planned.length; i++) {
+      var a = planned[i].getTranslation();
+      var ab = planned[i + 1].getTranslation().minus(a);
+      double lengthSquared = ab.getSquaredNorm();
+      double t = lengthSquared == 0 ? 0 : Math.clamp(point.minus(a).dot(ab) / lengthSquared, 0, 1);
+      nearest = Math.min(nearest, a.plus(ab.times(t)).getDistance(point));
+    }
+    return nearest;
   }
 
   private double last(String name) {
@@ -254,12 +365,11 @@ class PathFollowingTest {
 
   // Everything Drive does between a follower and the plant, with the SPARK-side loops modelled at
   // their own rate rather than at the robot's.
-  private void step(HolonomicPathFollower follower, WheelForces forces) {
+  private void step(HolonomicPathFollower follower) {
     var heading = physics.truePose().toPose2d().getRotation();
     var field = follower.nextFieldRelativeVelocities();
     var robotRelative = field.toRobotRelative(heading);
     var accelerations = follower.currentAcceleration().toRobotRelative(heading);
-    double seconds = follower.setpointSeconds();
 
     var targets =
         SwerveDriveKinematics.desaturateWheelVelocities(
@@ -275,7 +385,7 @@ class PathFollowingTest {
     for (int i = 0; i < MODULES; i++) {
       var azimuth = state[i].azimuth();
       var desired = targets[i].optimize(azimuth).cosineScale(azimuth);
-      var force = forces.at(seconds, i);
+      var force = follower.currentWheelForce(i);
       feedforward[i] =
           DriveConstants.driveFeedforwardVolts(
               force.getX() * desired.angle.getCos() + force.getY() * desired.angle.getSin(),

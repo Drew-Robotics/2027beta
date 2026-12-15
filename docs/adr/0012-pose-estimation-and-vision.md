@@ -20,6 +20,10 @@ Every camera property is a placeholder for an OV9281-class camera until the real
 
 Vision simulation runs in desktop simulation and in tests, not on the bench Pi.
 
+After the clock and yaw-rate checks, a measurement is held to `PoseLimits`, which read only the measurement, the tags its solve used and the field's size, never the estimate: `OutsideField` past half a metre beyond a wall, `OffTheFloor` outside -0.5 m to 1.0 m (6328's 2026 values), and `TagsTooFar` when the solved camera is more than 7 m from those tags on average. That is past 5687's 6 m, because the std devs already scale with the square of distance and both simulated runs that stop far from tags sit at 6.4 m to 6.6 m, which 6 m would have rejected. Ambiguity, tag area and implied speed are left out: the first two only matter to single-tag solves, and the third compares against the estimate.
+
 PhotonLib publishes only to NetworkTables, so the vision code logs each camera's result through telemetry itself (ADR 0005).
 
 Teleop's **driver heading** is the gyro plus an offset `PoseEstimator` keeps beside the estimate, never the estimate itself, so a vision update cannot turn the driver's forward; `resetPose` sets that offset as well as the pose.
+
+WPILib's `PoseEstimator3d` deletes every vision update newer than one it is handed, and upstream tests treat that as intended. Cameras are drained one after another and their latencies differ, so frames do arrive out of capture order. `PoseEstimator` keeps the measurements it accepted within the estimator's 1.5 s buffer and, after a late one, re-applies the newer ones in capture order, which lands where in-order arrival would have. `Drive/Vision/Replays` counts how often that happens; the replayed measurements are not logged again.

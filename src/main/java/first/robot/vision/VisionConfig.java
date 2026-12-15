@@ -8,8 +8,17 @@ import java.util.List;
 import org.wpilib.units.measure.AngularVelocity;
 
 public record VisionConfig(
-    List<Camera> cameras, StdDevModel stdDevModel, AngularVelocity maxYawRate, long simSeed) {
+    List<Camera> cameras,
+    StdDevModel stdDevModel,
+    AngularVelocity maxYawRate,
+    PoseLimits poseLimits,
+    long simSeed) {
+  public VisionConfig(
+      List<Camera> cameras, StdDevModel stdDevModel, AngularVelocity maxYawRate, long simSeed) {
+    this(cameras, stdDevModel, maxYawRate, VisionConstants.POSE_LIMITS, simSeed);
+  }
+
   public VisionConfig withSimSeed(long seed) {
-    return new VisionConfig(cameras, stdDevModel, maxYawRate, seed);
+    return new VisionConfig(cameras, stdDevModel, maxYawRate, poseLimits, seed);
   }
 }
