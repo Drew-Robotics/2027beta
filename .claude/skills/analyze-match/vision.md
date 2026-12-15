@@ -7,14 +7,14 @@ Questions about the cameras and the pose estimate: why the estimate jumped, why 
 Under `/Telemetry`:
 
 - `Vision/Cameras/<camera>/`:
-  - `Result` is every PhotonLib frame, as `proto:photonvision.proto.ProtobufPhotonPipelineResult`, logged when the robot read it.
+  - `Result` is every PhotonLib frame, as `proto:photonvision.proto.ProtobufPhotonPipelineResult`, logged when the robot read it. `TagPoses` (`Pose3d[]`) is the field pose of each tag in that frame's `targets`, one sample per `Result`. `TagCorners` (`Translation2d[]`, pixels) is every target's `detectedCorners`, four per tag in `targets` order.
   - `Measurement` (`Pose3d`), `Timestamp` (capture, robot clock, s), `StdDevs`, `Accepted` and `Reason` are one sample each per multi-tag estimate the gate judged. `Reason` is empty when accepted, and otherwise one of `CapturedInTheFuture`, `CapturedBeforeReset`, `NoYawRateHistory` or `Spinning`.
   - `RobotToCamera` (`Transform3d`), `Intrinsics` (row-major 3×3) and `Distortion` are logged once.
 - `Drive/Vision/{Measurement,Residual,Age,StdDevs}` repeat the accepted measurements as the estimator took them, with no camera name.
 - `Drive/Odometry/EstimatedPose` and `OdometryOnlyPose` are logged every loop.
 - In sim only, `Sim/TruePose` and `Sim/Vision/<camera>/`:
   - `TruePose` is the camera's true pose, logged every loop.
-  - `VisibleTags`, `HiddenTags` and `HiddenBy` are logged once per frame. `HiddenBy[i]` is the collision-model part that hid `HiddenTags[i]`.
+  - `VisibleTags`, `HiddenTags` and `HiddenBy` are logged once per frame. `HiddenBy[i]` is the collision-model part that hid `HiddenTags[i]`. `VisibleTagPoses` and `HiddenTagPoses` (`Pose3d[]`) are the same tags as field poses, for AdvantageScope's 3D field.
   - `Resolution` and `DiagonalFov` are logged once.
 
 ## The tools
