@@ -45,5 +45,6 @@ public final class VisionConstants {
           new StdDevModel(0.01, 0.03),
           DegreesPerSecond.of(360),
           POSE_LIMITS,
+          true,
           0);
 }

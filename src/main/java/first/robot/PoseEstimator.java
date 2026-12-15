@@ -10,12 +10,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.DoubleSupplier;
+import org.wpilib.math.estimator.PoseEstimator3d;
 import org.wpilib.math.estimator.SwerveDrivePoseEstimator3d;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.kinematics.Odometry3d;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
 import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.linalg.Matrix;
@@ -42,7 +44,8 @@ public final class PoseEstimator {
 
   private record Accepted(double timestamp, Pose3d pose, Matrix<N4, N1> stdDevs) {}
 
-  private final SwerveDrivePoseEstimator3d fused;
+  private final SlipRejectingKinematics slipRejecting;
+  private final PoseEstimator3d<SwerveModulePosition[]> fused;
   private final SwerveDrivePoseEstimator3d odometryOnly;
   private final TelemetryTable odometryLog;
   private final TelemetryTable visionLog;
@@ -70,7 +73,26 @@ public final class PoseEstimator {
       SwerveModulePosition[] modulePositions,
       Pose2d bootPose,
       TelemetryTable log) {
-    this(kinematics, gyroHeading, modulePositions, bootPose, log, Timer::getMonotonicTimestamp);
+    this(kinematics, gyroHeading, modulePositions, bootPose, log, true);
+  }
+
+  // Only the fused estimate leaves slipping wheels out. Odometry-only stays WPILib's, the plain
+  // wheel record that the fused estimate's gap from it is measured against.
+  public PoseEstimator(
+      SwerveDriveKinematics kinematics,
+      Rotation3d gyroHeading,
+      SwerveModulePosition[] modulePositions,
+      Pose2d bootPose,
+      TelemetryTable log,
+      boolean rejectSlip) {
+    this(
+        kinematics,
+        gyroHeading,
+        modulePositions,
+        bootPose,
+        log,
+        Timer::getMonotonicTimestamp,
+        rejectSlip);
   }
 
   PoseEstimator(
@@ -80,10 +102,26 @@ public final class PoseEstimator {
       Pose2d bootPose,
       TelemetryTable log,
       DoubleSupplier monotonicClock) {
+    this(kinematics, gyroHeading, modulePositions, bootPose, log, monotonicClock, true);
+  }
+
+  private PoseEstimator(
+      SwerveDriveKinematics kinematics,
+      Rotation3d gyroHeading,
+      SwerveModulePosition[] modulePositions,
+      Pose2d bootPose,
+      TelemetryTable log,
+      DoubleSupplier monotonicClock,
+      boolean rejectSlip) {
     clock = monotonicClock;
     odometryLog = log.getTable("Odometry");
     visionLog = log.getTable("Vision");
-    fused = estimator(kinematics, gyroHeading, modulePositions, bootPose);
+    slipRejecting = new SlipRejectingKinematics(kinematics, rejectSlip);
+    fused =
+        new PoseEstimator3d<>(
+            new Odometry3d<>(slipRejecting, gyroHeading, modulePositions, new Pose3d(bootPose)),
+            DriveConstants.STATE_STD_DEVS,
+            UNSET_VISION_STD_DEVS);
     odometryOnly = estimator(kinematics, gyroHeading, modulePositions, bootPose);
     gyroYawAtBoot = gyroHeading.toRotation2d();
     gyroYaw = gyroYawAtBoot;
@@ -109,7 +147,9 @@ public final class PoseEstimator {
     // keyed on a different clock drops every measurement without a word. One read, so the two
     // estimators are also keyed identically.
     double now = clock.getAsDouble();
-    gyroYaw = gyroHeading.toRotation2d();
+    var yaw = gyroHeading.toRotation2d();
+    slipRejecting.setGyroYawDelta(yaw.minus(gyroYaw).getRadians());
+    gyroYaw = yaw;
     fused.updateWithTime(now, gyroHeading, modulePositions);
     odometryOnly.updateWithTime(now, gyroHeading, modulePositions);
     newestOdometry = now;
@@ -204,6 +244,11 @@ public final class PoseEstimator {
     return fused.sampleAt(timestamp);
   }
 
+  // Empty from a reset until the next odometry update.
+  public Optional<Rotation2d> headingAt(double timestamp) {
+    return fused.sampleAt(timestamp).map(pose -> pose.getRotation().toRotation2d());
+  }
+
   public Pose3d getOdometryOnlyPose() {
     return odometryOnly.getEstimatedPosition();
   }
@@ -215,5 +260,8 @@ public final class PoseEstimator {
   public void log() {
     odometryLog.log("EstimatedPose", getEstimatedPose3d(), Pose3d.struct);
     odometryLog.log("OdometryOnlyPose", getOdometryOnlyPose(), Pose3d.struct);
+    odometryLog.log("ModuleResidual", slipRejecting.residuals());
+    odometryLog.log("ModuleSlipDetected", slipRejecting.slipDetected());
+    odometryLog.log("ModulesUsed", slipRejecting.modulesUsed());
   }
 }

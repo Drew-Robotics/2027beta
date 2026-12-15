@@ -12,13 +12,18 @@ public record VisionConfig(
     StdDevModel stdDevModel,
     AngularVelocity maxYawRate,
     PoseLimits poseLimits,
+    boolean singleTagFrames,
     long simSeed) {
   public VisionConfig(
       List<Camera> cameras, StdDevModel stdDevModel, AngularVelocity maxYawRate, long simSeed) {
-    this(cameras, stdDevModel, maxYawRate, VisionConstants.POSE_LIMITS, simSeed);
+    this(cameras, stdDevModel, maxYawRate, VisionConstants.POSE_LIMITS, true, simSeed);
   }
 
   public VisionConfig withSimSeed(long seed) {
-    return new VisionConfig(cameras, stdDevModel, maxYawRate, poseLimits, seed);
+    return new VisionConfig(cameras, stdDevModel, maxYawRate, poseLimits, singleTagFrames, seed);
+  }
+
+  public VisionConfig withSingleTagFrames(boolean enabled) {
+    return new VisionConfig(cameras, stdDevModel, maxYawRate, poseLimits, enabled, simSeed);
   }
 }
