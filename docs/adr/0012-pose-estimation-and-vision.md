@@ -25,3 +25,5 @@ After the clock and yaw-rate checks, a measurement is held to `PoseLimits`, whic
 PhotonLib publishes only to NetworkTables, so the vision code logs each camera's result through telemetry itself (ADR 0005).
 
 Teleop's **driver heading** is the gyro plus an offset `PoseEstimator` keeps beside the estimate, never the estimate itself, so a vision update cannot turn the driver's forward; `resetPose` sets that offset as well as the pose.
+
+WPILib's `PoseEstimator3d` deletes every vision update newer than one it is handed, and upstream tests treat that as intended. Cameras are drained one after another and their latencies differ, so frames do arrive out of capture order. `PoseEstimator` keeps the measurements it accepted within the estimator's 1.5 s buffer and, after a late one, re-applies the newer ones in capture order, which lands where in-order arrival would have. `Drive/Vision/Replays` counts how often that happens; the replayed measurements are not logged again.
