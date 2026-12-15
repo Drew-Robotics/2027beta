@@ -102,6 +102,8 @@ public final class Vision implements AutoCloseable {
     if (capture > now) {
       // A clock disagreement, and a window that ends before it starts throws.
       reason = "CapturedInTheFuture";
+    } else if (capture < estimator.lastResetTimestamp()) {
+      reason = "CapturedBeforeReset";
     } else {
       var yawRate = drive.maxAbsYawRate(capture, now);
       if (yawRate.isEmpty()) {
