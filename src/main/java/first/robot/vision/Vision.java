@@ -56,8 +56,7 @@ public final class Vision implements AutoCloseable {
       cameraLog.keepDuplicates("Reason");
       cameraLog.keepDuplicates("StdDevs");
       // Not only because every frame is a sample: a protobuf entry logged on change shrinks its
-      // buffer to the last message and then drops every longer one without a word
-      // (ProtobufLogEntry.doUpdate at allwpilib afecc1194).
+      // buffer to the last message and then drops every longer one without a word.
       cameraLog.keepDuplicates("Result");
       cameraLog.log("RobotToCamera", camera.robotToCamera(), Transform3d.struct);
 
