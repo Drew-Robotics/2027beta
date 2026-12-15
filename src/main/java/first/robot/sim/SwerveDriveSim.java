@@ -12,6 +12,8 @@ import static org.wpilib.units.Units.NewtonMeters;
 import static org.wpilib.units.Units.Volts;
 
 import java.util.Arrays;
+import java.util.List;
+import org.wpilib.fields.FieldTag;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Quaternion;
@@ -211,6 +213,12 @@ public final class SwerveDriveSim {
   // The point on the floor under the chassis centre, when the chassis is level on flat ground.
   public Pose3d truePose() {
     return new Pose3d(body[0], body[1], body[2], trueAttitude());
+  }
+
+  // Which tags a camera at this field pose sees, through the field but never the chassis.
+  public TagSighting sightTags(
+      Pose3d camera, double horizontalFovRadians, double verticalFovRadians, List<FieldTag> tags) {
+    return TagSight.look(world, camera, horizontalFovRadians, verticalFovRadians, tags);
   }
 
   // WPILib's convention: nose-up is negative pitch.

@@ -5,16 +5,27 @@
 package first.robot.sim;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation3d;
 
 // What a simulated robot touches, in the WPILib field frame with Z up, in metres. The floor is one
-// of the shapes: a model without one lets the robot fall forever.
-public record CollisionModel(List<Shape> shapes) {
+// of the shapes: a model without one lets the robot fall forever. Each shape's source is the name
+// of the field-model part it was fitted to, and a part can be several shapes.
+public record CollisionModel(List<Shape> shapes, List<String> sources) {
   public CollisionModel {
     shapes = List.copyOf(shapes);
+    sources = List.copyOf(sources);
+    if (sources.size() != shapes.size()) {
+      throw new IllegalArgumentException(
+          shapes.size() + " shapes but " + sources.size() + " source names");
+    }
+  }
+
+  public CollisionModel(List<Shape> shapes) {
+    this(shapes, Collections.nCopies(shapes.size(), ""));
   }
 
   public sealed interface Shape permits Box, Cylinder, ConvexHull {}
@@ -40,7 +51,7 @@ public record CollisionModel(List<Shape> shapes) {
   private static final double WALL_HEIGHT = 0.5;
 
   public static CollisionModel floor() {
-    return new CollisionModel(List.of(floorSlab()));
+    return new CollisionModel(List.of(floorSlab()), List.of("floor"));
   }
 
   // A floor and four walls around a rectangle centred on the origin.
@@ -50,16 +61,22 @@ public record CollisionModel(List<Shape> shapes) {
     double spanX = lengthMeters + 2 * WALL_THICKNESS;
     double spanY = widthMeters + 2 * WALL_THICKNESS;
     return floor()
-        .with(wall(0, offsetY, spanX, WALL_THICKNESS))
-        .with(wall(0, -offsetY, spanX, WALL_THICKNESS))
-        .with(wall(offsetX, 0, WALL_THICKNESS, spanY))
-        .with(wall(-offsetX, 0, WALL_THICKNESS, spanY));
+        .with("wall", wall(0, offsetY, spanX, WALL_THICKNESS))
+        .with("wall", wall(0, -offsetY, spanX, WALL_THICKNESS))
+        .with("wall", wall(offsetX, 0, WALL_THICKNESS, spanY))
+        .with("wall", wall(-offsetX, 0, WALL_THICKNESS, spanY));
   }
 
   public CollisionModel with(Shape shape) {
+    return with("", shape);
+  }
+
+  public CollisionModel with(String source, Shape shape) {
     var more = new ArrayList<>(shapes);
     more.add(shape);
-    return new CollisionModel(more);
+    var named = new ArrayList<>(sources);
+    named.add(source);
+    return new CollisionModel(more, named);
   }
 
   private static Box floorSlab() {

@@ -44,6 +44,8 @@ public final class PoseEstimator {
   // driver's forward. Null until a seed or a rezero says where the robot points.
   private Rotation2d driverHeadingOffset;
 
+  private double lastReset = Double.NEGATIVE_INFINITY;
+
   public PoseEstimator(
       SwerveDriveKinematics kinematics,
       Rotation3d gyroHeading,
@@ -104,6 +106,7 @@ public final class PoseEstimator {
     var widened = new Pose3d(pose);
     fused.resetPose(widened);
     odometryOnly.resetPose(widened);
+    lastReset = Timer.getMonotonicTimestamp();
     // A seed says where the robot points, which is what teleop needs after an auto that started
     // with its front to the driver.
     driverHeadingOffset = pose.getRotation().minus(gyroYaw);
@@ -123,6 +126,12 @@ public final class PoseEstimator {
   // The driver's word that the robot is facing away from them now.
   public void rezeroDriverHeading(boolean onRed) {
     driverHeadingOffset = FieldConstants.facingAwayFromDriver(onRed).minus(gyroYaw);
+  }
+
+  // On the monotonic clock vision stamps its captures with. A capture before it saw the robot
+  // somewhere the reset just said it is not.
+  public double lastResetTimestamp() {
+    return lastReset;
   }
 
   public Pose2d getEstimatedPose() {

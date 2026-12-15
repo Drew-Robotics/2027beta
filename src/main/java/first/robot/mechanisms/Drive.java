@@ -34,7 +34,9 @@ import first.robot.PlannedPath;
 import first.robot.WheelForces;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SwerveDriveSim;
+import first.robot.sim.TagSighting;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -47,6 +49,7 @@ import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.button.CommandGamepad;
 import org.wpilib.command3.sysid.SysIdRoutine;
 import org.wpilib.command3.sysid.SysIdRoutine.Direction;
+import org.wpilib.fields.FieldTag;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.math.filter.SlewRateLimiter;
 import org.wpilib.math.geometry.Pose2d;
@@ -837,6 +840,13 @@ public class Drive implements Mechanism {
   // Empty on a robot, which has no true pose to give.
   public Optional<Pose3d> truePose() {
     return Optional.ofNullable(physics).map(SwerveDriveSim::truePose);
+  }
+
+  // Empty on a robot, which has no sim world to look through.
+  public Optional<TagSighting> sightTags(
+      Pose3d camera, double horizontalFovRadians, double verticalFovRadians, List<FieldTag> tags) {
+    return Optional.ofNullable(physics)
+        .map(p -> p.sightTags(camera, horizontalFovRadians, verticalFovRadians, tags));
   }
 
   // Does nothing on a robot, which a person carries.
