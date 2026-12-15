@@ -96,8 +96,10 @@ public final class SwerveDriveSim {
   private final double[] supplyCurrents = new double[MODULES * 2];
   private final Wheel[] wheels = new Wheel[MODULES];
 
-  private double externalX;
-  private double externalY;
+  private final double[] externalForce = new double[3];
+  private final double[] externalArm = new double[3];
+  private double externalAtX;
+  private double externalAtY;
   private double externalSecondsLeft;
 
   private double batteryVolts = BatterySim.calculateDefaultBatteryLoadedVoltage();
@@ -188,9 +190,18 @@ public final class SwerveDriveSim {
   // Newtons in the field frame, level, at the centre of mass, for the next `seconds` of updates: a
   // defender, or a wall that is not on the field. It replaces any push still running.
   public void applyExternalForce(double fx, double fy, double seconds) {
-    externalX = fx;
-    externalY = fy;
+    applyExternalForce(fx, fy, 0, 0, seconds);
+  }
+
+  // As above, but at a robot-relative point (metres from the centre of mass, at its height), so an
+  // off-centre hit also turns the robot.
+  public void applyExternalForce(double fx, double fy, double atX, double atY, double seconds) {
+    externalForce[0] = fx;
+    externalForce[1] = fy;
+    externalAtX = atX;
+    externalAtY = atY;
     externalSecondsLeft = seconds;
+    aimExternalPush();
   }
 
   private boolean pushedExternally() {
@@ -201,7 +212,15 @@ public final class SwerveDriveSim {
     if (!pushedExternally()) {
       return;
     }
-    world.push(externalX, externalY, 0, centreOfMass[0], centreOfMass[1], centreOfMass[2]);
+    double[] f = externalForce;
+    double[] arm = externalArm;
+    world.push(
+        f[0],
+        f[1],
+        0,
+        centreOfMass[0] + arm[0],
+        centreOfMass[1] + arm[1],
+        centreOfMass[2] + arm[2]);
     externalSecondsLeft -= dt;
   }
 
@@ -308,6 +327,13 @@ public final class SwerveDriveSim {
     centreOfMass[0] = body[0] + rot[2] * centreOfMassHeight;
     centreOfMass[1] = body[1] + rot[5] * centreOfMassHeight;
     centreOfMass[2] = body[2] + rot[8] * centreOfMassHeight;
+    aimExternalPush();
+  }
+
+  private void aimExternalPush() {
+    externalArm[0] = rot[0] * externalAtX + rot[1] * externalAtY;
+    externalArm[1] = rot[3] * externalAtX + rot[4] * externalAtY;
+    externalArm[2] = rot[6] * externalAtX + rot[7] * externalAtY;
   }
 
   // Where one wheel meets the field this sub-step, in the field frame: the point, the ground's
@@ -536,10 +562,15 @@ public final class SwerveDriveSim {
   // the wheel loads still act.
   private double[] freeVelocities(double dt) {
     // The tyres hold against an outside push in the same solve, not one sub-step after it lands.
-    double forceX = pushedExternally() ? externalX : 0;
-    double forceY = pushedExternally() ? externalY : 0;
+    double forceX = 0;
+    double forceY = 0;
     double forceZ = -mass * JoltWorld.GRAVITY;
     double yawTorque = 0;
+    if (pushedExternally()) {
+      forceX += externalForce[0];
+      forceY += externalForce[1];
+      yawTorque += yawLever(externalArm, externalForce);
+    }
     for (var wheel : wheels) {
       if (wheel.load == 0) {
         continue;
