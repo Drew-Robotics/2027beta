@@ -11,6 +11,7 @@ import static org.wpilib.units.Units.Nanoseconds;
 import static org.wpilib.units.Units.Seconds;
 
 import first.robot.mechanisms.Drive;
+import first.robot.vision.GtsamBench;
 import first.robot.vision.Vision;
 import first.robot.vision.VisionConstants;
 import java.net.http.HttpClient;
@@ -28,6 +29,8 @@ import org.wpilib.command3.button.CommandGamepad;
 import org.wpilib.driverstation.DriverStation;
 import org.wpilib.driverstation.MatchState;
 import org.wpilib.driverstation.RobotState;
+import org.wpilib.fields.Field;
+import org.wpilib.fields.Fields;
 import org.wpilib.framework.OpModeRobot;
 import org.wpilib.hardware.hal.util.HalHandleException;
 import org.wpilib.hardware.power.PowerDistribution;
@@ -66,6 +69,7 @@ public class Robot extends OpModeRobot {
 
   // Null where PhotonLib cannot run: the bench Pi.
   private final Optional<Vision> vision;
+  private final Optional<GtsamBench> gtsamBench;
 
   private final TelemetryTable robotLog;
   private final TelemetryTable canLog;
@@ -234,6 +238,14 @@ public class Robot extends OpModeRobot {
           .set(true);
     }
 
+    gtsamBench =
+        GtsamBench.ENABLED && vision.isPresent() && GtsamBench.nativesLoad()
+            ? Optional.of(
+                new GtsamBench(
+                    Field.loadField(Fields.FRC_2026_REBUILT_WELDED),
+                    VisionConstants.VISION.cameras()))
+            : Optional.empty();
+
     // The safe state of the whole robot is one block a reviewer can read, rather than something
     // they have to know idle() would have defaulted to.
     drive.setDefaultCommand(drive.idle());
@@ -365,6 +377,7 @@ public class Robot extends OpModeRobot {
     // Update before commands so they use this loop's module positions.
     poseEstimator.odometryUpdate(drive.getGyroOrientation(), drive.getModulePositions());
     vision.ifPresent(Vision::periodic);
+    gtsamBench.ifPresent(GtsamBench::periodic);
     poseEstimator.log();
 
     // OpModeRobot does not run the Commands v3 scheduler.
@@ -402,6 +415,7 @@ public class Robot extends OpModeRobot {
   @Override
   public void close() {
     vision.ifPresent(Vision::close);
+    gtsamBench.ifPresent(GtsamBench::close);
     super.close();
   }
 
