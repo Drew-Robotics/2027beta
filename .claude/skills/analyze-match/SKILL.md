@@ -71,7 +71,7 @@ Paths are the file's, with the `/Telemetry` root our backend adds. The `DS:*` en
 
 **Did it go where we told it?**
 - `/Telemetry/Drive/Following/{AlongTrackError,CrossTrackError,HeadingError}` while a path runs, with `Setpoint` and `TimedOut`.
-- `/Telemetry/Drive/Odometry/EstimatedPose` against `OdometryOnlyPose` shows what vision changed; `/Telemetry/Drive/Vision/{Measurement,Residual,Age,StdDevs}` are the measurements themselves. `/Telemetry/Sim/TruePose` exists only in simulation.
+- `/Telemetry/Drive/Odometry/EstimatedPose` against `OdometryOnlyPose` shows what vision changed; `/Telemetry/Drive/Vision/{Measurement,Residual,Age,StdDevs}` are the measurements themselves. `/Telemetry/Sim/TruePose` exists only in simulation, and is a `Pose3d`: height, pitch and roll as well as x, y and heading.
 - `/Telemetry/Drive/Modules/DesiredStates` against `MeasuredStates`, and per corner `SteerSetpoint` against `SteerAngle` and `SteerAbsolute`. `Chassis/DesiredVelocities` against `MeasuredVelocities`.
 - `/Telemetry/Auto/*`: `RoutineName`, `PlannedPath`, `Complete`, `TimeElapsed`.
 

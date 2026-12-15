@@ -15,7 +15,6 @@ import java.util.Arrays;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Quaternion;
-import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
@@ -209,12 +208,8 @@ public final class SwerveDriveSim {
     readBody();
   }
 
-  public Pose2d truePose() {
-    return new Pose2d(body[0], body[1], new Rotation2d(heading()));
-  }
-
   // The point on the floor under the chassis centre, when the chassis is level on flat ground.
-  public Pose3d truePose3d() {
+  public Pose3d truePose() {
     return new Pose3d(body[0], body[1], body[2], trueAttitude());
   }
 

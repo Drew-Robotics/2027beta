@@ -145,7 +145,7 @@ class CharacterisationTest {
     var wheels = new Wheels(scheduler);
     var gains = DriveConstants.onboardGains(DriveConstants.SIM_GAINS);
     state = physics.moduleStates();
-    lastRotation = physics.truePose().getRotation();
+    lastRotation = physics.truePose().toPose2d().getRotation();
     var spin = kinematics.toSwerveModuleVelocities(new ChassisVelocities(0, 0, 1));
     for (int i = 0; i < MODULES; i++) {
       steerLoops[i] =
@@ -415,7 +415,7 @@ class CharacterisationTest {
       state = physics.update(driveVolts, steerVolts, SUB_STEP);
     }
 
-    var rotation = physics.truePose().getRotation();
+    var rotation = physics.truePose().toPose2d().getRotation();
     yawRadians += rotation.minus(lastRotation).getRadians();
     lastRotation = rotation;
   }

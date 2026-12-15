@@ -70,7 +70,7 @@ final class PlantRun {
     var attitude = sim.trueAttitude();
     maxPitchDegrees = Math.max(maxPitchDegrees, Math.abs(Math.toDegrees(attitude.getY())));
     maxRollDegrees = Math.max(maxRollDegrees, Math.abs(Math.toDegrees(attitude.getX())));
-    maxHeight = Math.max(maxHeight, sim.truePose3d().getZ());
+    maxHeight = Math.max(maxHeight, sim.truePose().getZ());
     for (double load : sim.wheelLoads()) {
       maxLoad = Math.max(maxLoad, load);
     }

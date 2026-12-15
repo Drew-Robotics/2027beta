@@ -40,7 +40,7 @@ class FieldContactTest {
     assertTrue(run.maxPitchDegrees > 10, "pitched only " + run.maxPitchDegrees + " degrees");
     assertTrue(run.maxRollDegrees < 1, "rolled " + run.maxRollDegrees + " degrees going straight");
     assertTrue(run.maxHeight > BUMP_HEIGHT * 0.8, "never rose onto the bump: " + run.maxHeight);
-    assertEquals(0, run.sim.truePose3d().getZ(), 0.005, "not back on the floor");
+    assertEquals(0, run.sim.truePose().getZ(), 0.005, "not back on the floor");
   }
 
   @Test
