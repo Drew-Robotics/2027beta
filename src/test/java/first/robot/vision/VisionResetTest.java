@@ -99,7 +99,7 @@ class VisionResetTest {
       estimator.odometryUpdate(drive.getGyroOrientation(), drive.getModulePositions());
       vision.periodic();
       drive.updateSim();
-      vision.updateSim(drive.truePose().orElseThrow());
+      vision.updateSim();
       SimHooks.stepTiming(LOOP);
     }
   }

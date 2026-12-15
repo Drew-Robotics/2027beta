@@ -19,6 +19,7 @@ import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import org.wpilib.backend.DataLogTelemetryBackend;
 import org.wpilib.backend.NetworkTablesTelemetryBackend;
@@ -64,7 +65,7 @@ public class Robot extends OpModeRobot {
   private final CommandLog commands;
 
   // Null where PhotonLib cannot run: the bench Pi.
-  private final Vision vision;
+  private final Optional<Vision> vision;
 
   private final TelemetryTable robotLog;
   private final TelemetryTable canLog;
@@ -220,14 +221,15 @@ public class Robot extends OpModeRobot {
 
     if (Vision.nativesLoad()) {
       vision =
-          new Vision(
-              VisionConstants.VISION,
-              poseEstimator,
-              drive,
-              TelemetryRegistry.getTable("/Vision"),
-              TelemetryRegistry.getTable("/Sim"));
+          Optional.of(
+              new Vision(
+                  VisionConstants.VISION,
+                  poseEstimator,
+                  drive,
+                  TelemetryRegistry.getTable("/Vision"),
+                  TelemetryRegistry.getTable("/Sim")));
     } else {
-      vision = null;
+      vision = Optional.empty();
       new Alert("vision-off", "No PhotonLib native for this platform; vision is off", Level.LOW)
           .set(true);
     }
@@ -362,9 +364,7 @@ public class Robot extends OpModeRobot {
 
     // Update before commands so they use this loop's module positions.
     poseEstimator.odometryUpdate(drive.getGyroOrientation(), drive.getModulePositions());
-    if (vision != null) {
-      vision.periodic();
-    }
+    vision.ifPresent(Vision::periodic);
     poseEstimator.log();
 
     // OpModeRobot does not run the Commands v3 scheduler.
@@ -396,16 +396,12 @@ public class Robot extends OpModeRobot {
   @Override
   public void simulationPeriodic() {
     drive.updateSim();
-    if (vision != null) {
-      drive.truePose().ifPresent(vision::updateSim);
-    }
+    vision.ifPresent(Vision::updateSim);
   }
 
   @Override
   public void close() {
-    if (vision != null) {
-      vision.close();
-    }
+    vision.ifPresent(Vision::close);
     super.close();
   }
 

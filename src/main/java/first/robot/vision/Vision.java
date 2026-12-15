@@ -11,6 +11,7 @@ import first.robot.mechanisms.Drive;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.photonvision.EstimatedRobotPose;
 import org.photonvision.PhotonCamera;
 import org.photonvision.PhotonPoseEstimator;
@@ -29,7 +30,7 @@ public final class Vision implements AutoCloseable {
   private final PoseEstimator estimator;
   private final Drive drive;
   private final List<Feed> feeds = new ArrayList<>();
-  private final VisionSim sim;
+  private final Optional<VisionSim> sim;
 
   private record Feed(PhotonCamera camera, PhotonPoseEstimator poses, TelemetryTable log) {}
 
@@ -45,8 +46,10 @@ public final class Vision implements AutoCloseable {
     var layout = Field.loadField(Fields.FRC_2026_REBUILT_WELDED);
     sim =
         RobotBase.isSimulation()
-            ? new VisionSim(layout, drive::sightTags, config.simSeed(), simLog.getTable("Vision"))
-            : null;
+            ? Optional.of(
+                new VisionSim(
+                    layout, drive::sightTags, config.simSeed(), simLog.getTable("Vision")))
+            : Optional.empty();
 
     var cameras = log.getTable("Cameras");
     for (var camera : config.cameras()) {
@@ -64,9 +67,7 @@ public final class Vision implements AutoCloseable {
       feeds.add(
           new Feed(
               photonCamera, new PhotonPoseEstimator(layout, camera.robotToCamera()), cameraLog));
-      if (sim != null) {
-        sim.add(camera, photonCamera);
-      }
+      sim.ifPresent(s -> s.add(camera, photonCamera));
     }
   }
 
@@ -126,17 +127,13 @@ public final class Vision implements AutoCloseable {
     }
   }
 
-  public void updateSim(Pose3d truePose) {
-    if (sim != null) {
-      sim.update(truePose);
-    }
+  public void updateSim() {
+    sim.ifPresent(s -> drive.truePose().ifPresent(s::update));
   }
 
   @Override
   public void close() {
-    if (sim != null) {
-      sim.close();
-    }
+    sim.ifPresent(VisionSim::close);
     for (var feed : feeds) {
       feed.camera().close();
     }

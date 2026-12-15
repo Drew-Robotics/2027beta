@@ -88,7 +88,7 @@ class HiddenTagTest {
     for (int i = 0; i < 100; i++) {
       vision.periodic();
       drive.updateSim();
-      vision.updateSim(drive.truePose().orElseThrow());
+      vision.updateSim();
       SimHooks.stepTiming(LOOP);
     }
   }

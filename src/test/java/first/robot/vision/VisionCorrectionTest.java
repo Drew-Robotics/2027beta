@@ -152,7 +152,7 @@ class VisionCorrectionTest {
       vision.periodic();
       drive.setVelocities(velocities);
       drive.updateSim();
-      vision.updateSim(drive.truePose().orElseThrow());
+      vision.updateSim();
       var slip = backend.getLastValue("/Sim/ModuleSlip", boolean[].class);
       for (int wheel = 0; slip != null && wheel < slip.length; wheel++) {
         slipped |= slip[wheel];
