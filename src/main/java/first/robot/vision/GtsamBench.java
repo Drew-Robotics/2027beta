@@ -9,7 +9,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongConsumer;
 import org.photonvision.PhotonCamera;
 import org.photonvision.estimation.TargetModel;
 import org.photonvision.jni.GTSAMConcurrentLocalizer;
@@ -24,23 +26,33 @@ import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.math.util.Nat;
-import org.wpilib.system.Notifier;
 import org.wpilib.system.RobotController;
+import org.wpilib.system.Threads;
 import org.wpilib.util.runtime.RuntimeLoader;
 
 // Bench measurement for PhotonVision#2668's factor-graph localizer: what one optimize costs on
 // SystemCore, and what running it does to our own loop. It drives a scripted trajectory, feeds the
 // localizer odometry and simulated tag corners, and prints a summary per phase to stdout, which
 // reaches the journal with no Driver Station attached.
+//
+// Only the submits run in the robot loop, as they would in real code. The camera simulation and
+// the optimize run on threads dropped to normal scheduling: a thread inherits the robot loop's
+// real-time policy, and busy real-time threads starved the bench into a watchdog reset.
 public final class GtsamBench implements AutoCloseable {
-  public static final boolean ENABLED = false;
+  public static final boolean ENABLED = true;
 
-  private record Phase(int cameras, double odometryHz) {}
+  private record Phase(boolean localizer, int cameras, double odometryHz) {}
 
   private static final List<Phase> PHASES =
-      List.of(new Phase(1, 200), new Phase(2, 200), new Phase(4, 200), new Phase(2, 50));
+      List.of(
+          new Phase(false, 0, 0),
+          new Phase(true, 1, 200),
+          new Phase(true, 2, 200),
+          new Phase(true, 4, 200),
+          new Phase(true, 2, 50));
   private static final double PHASE_SECONDS = 60;
-  private static final double STEP_PERIOD_SECONDS = 0.02;
+  private static final long STEP_PERIOD_NANOS = 20_000_000;
+  private static final long FRAME_PERIOD_NANOS = 20_000_000;
 
   private static final double CIRCLE_RADIUS = 3.0;
   private static final double SPEED = 2.0;
@@ -52,7 +64,7 @@ public final class GtsamBench implements AutoCloseable {
   private static final Rotation2d DIAGONAL_FOV = Rotation2d.fromDegrees(70);
   private static final double CORNER_ERROR_PX = 0.25;
   private static final double CORNER_ERROR_STD_DEV_PX = 0.08;
-  private static final double LATENCY_MS = 30;
+  private static final long LATENCY_NANOS = 30_000_000;
   private static final double PIXEL_SIGMA = 0.5;
   // Per odometry sample, in metres and radians.
   private static final double ODOMETRY_SIGMA = 0.002;
@@ -68,23 +80,28 @@ public final class GtsamBench implements AutoCloseable {
   private final List<VisionTargetSim> targets = new ArrayList<>();
   private final Random random = new Random(8852);
   private final Stats stepNanos = new Stats();
+  private final Stats frameNanos = new Stats();
   private final Stats loopNanos = new Stats();
   private final Stats submitNanos = new Stats();
   private final Stats errorMetres = new Stats();
+  private final AtomicInteger stepFailures = new AtomicInteger();
+  private final ConcurrentLinkedQueue<Sighting> sightings = new ConcurrentLinkedQueue<>();
 
   private record BenchCamera(
       Camera mount, PhotonCamera camera, PhotonCameraSim sim, GTSAMExtras.Cal3S2 calibration) {}
+
+  private record Sighting(long captureMicros, int tagId, double[] corners, BenchCamera camera) {}
 
   private int phaseIndex = -1;
   private long phaseStartNanos;
   private long lastLoopNanos;
   private long lastOdometryNanos;
   private Pose3d lastOdometryPose;
-  private int tagsSeen;
-  private final AtomicInteger stepFailures = new AtomicInteger();
+  private int tagsSubmitted;
   private GTSAMConcurrentLocalizer localizer;
-  private Notifier stepper;
   private final List<BenchCamera> cameras = new ArrayList<>();
+  private final List<Thread> workers = new ArrayList<>();
+  private volatile boolean running;
 
   public static boolean nativesLoad() {
     try {
@@ -101,8 +118,7 @@ public final class GtsamBench implements AutoCloseable {
     for (var tag : layout.getTags()) {
       targets.add(new VisionTargetSim(tag.getPose(), TargetModel.kAprilTag36h11, tag.getID()));
     }
-    // The two configured cameras, then the same pair turned a quarter each way for phases with
-    // four.
+    // The two configured cameras, then the same pair turned a quarter for phases with four.
     var turned = new ArrayList<>(mounts);
     for (var mount : mounts) {
       var t = mount.robotToCamera();
@@ -130,8 +146,12 @@ public final class GtsamBench implements AutoCloseable {
     }
     lastLoopNanos = now;
 
-    long submitStart = System.nanoTime();
     var phase = PHASES.get(phaseIndex);
+    if (!phase.localizer()) {
+      return;
+    }
+
+    long submitStart = System.nanoTime();
     if ((now - lastOdometryNanos) / 1e9 >= 1 / phase.odometryHz() - 1e-4) {
       var pose = truePose(now);
       var delta = new Pose3d().plus(pose.minus(lastOdometryPose));
@@ -139,32 +159,15 @@ public final class GtsamBench implements AutoCloseable {
       lastOdometryPose = pose;
       lastOdometryNanos = now;
     }
-    for (var camera : cameras) {
-      var entry = camera.sim().consumeNextEntryTime();
-      if (entry.isEmpty()) {
-        continue;
-      }
-      long captureNanos = now - (long) (LATENCY_MS * 1e6);
-      if (captureNanos < phaseStartNanos) {
-        continue;
-      }
-      var cameraPose = truePose(captureNanos).plus(camera.mount().robotToCamera());
-      var result = camera.sim().process(LATENCY_MS, cameraPose, targets);
-      for (var target : result.getTargets()) {
-        double[] corners = new double[8];
-        for (int i = 0; i < 4; i++) {
-          corners[i * 2] = target.getDetectedCorners().get(i).x;
-          corners[i * 2 + 1] = target.getDetectedCorners().get(i).y;
-        }
-        localizer.submitTagObservation(
-            captureNanos / 1000,
-            target.getFiducialId(),
-            corners,
-            camera.calibration(),
-            camera.mount().robotToCamera(),
-            pixelNoise);
-        tagsSeen++;
-      }
+    for (Sighting s; (s = sightings.poll()) != null; ) {
+      localizer.submitTagObservation(
+          s.captureMicros(),
+          s.tagId(),
+          s.corners(),
+          s.camera().calibration(),
+          s.camera().mount().robotToCamera(),
+          pixelNoise);
+      tagsSubmitted++;
     }
     submitNanos.add(System.nanoTime() - submitStart);
 
@@ -177,32 +180,32 @@ public final class GtsamBench implements AutoCloseable {
   }
 
   private void startPhase(int index, long now) {
-    closeLocalizer();
+    stopPhase();
     phaseIndex = index;
-    System.out.printf(
-        "[GtsamBench] phase %d: %s for %.0f s%n", index, PHASES.get(index), PHASE_SECONDS);
+    var phase = PHASES.get(index);
+    System.out.printf("[GtsamBench] phase %d: %s for %.0f s%n", index, phase, PHASE_SECONDS);
     phaseStartNanos = now;
     lastLoopNanos = 0;
-    tagsSeen = 0;
+    tagsSubmitted = 0;
     stepFailures.set(0);
-    stepNanos.clear();
-    loopNanos.clear();
-    submitNanos.clear();
-    errorMetres.clear();
+    sightings.clear();
+    for (var stats : List.of(stepNanos, frameNanos, loopNanos, submitNanos, errorMetres)) {
+      stats.clear();
+    }
+    if (!phase.localizer()) {
+      return;
+    }
 
     localizer = new GTSAMConcurrentLocalizer(layout, TargetModel.kAprilTag36h11);
     lastOdometryPose = truePose(now);
     lastOdometryNanos = now;
     localizer.submitReset(lastOdometryPose, odometryNoise, now / 1000);
 
-    for (var mount : cameraMounts.subList(0, PHASES.get(index).cameras())) {
+    for (var mount : cameraMounts.subList(0, phase.cameras())) {
       var properties =
           new SimCameraProperties()
               .setCalibration(WIDTH, HEIGHT, DIAGONAL_FOV)
               .setCalibError(CORNER_ERROR_PX, CORNER_ERROR_STD_DEV_PX)
-              .setFPS(50)
-              .setAvgLatencyMs(LATENCY_MS)
-              .setLatencyStdDevMs(0)
               .setRandomSeed(cameras.size());
       var camera = new PhotonCamera("gtsam-bench-" + mount.name());
       var sim = new PhotonCameraSim(camera, properties, layout);
@@ -218,33 +221,88 @@ public final class GtsamBench implements AutoCloseable {
                   k.get(0, 0), k.get(1, 1), 0, k.get(0, 2), k.get(1, 2))));
     }
 
+    running = true;
     var stepping = localizer;
-    stepper =
-        new Notifier(
+    startWorker(
+        "gtsam-bench-step",
+        STEP_PERIOD_NANOS,
+        start -> {
+          try {
+            stepping.step();
+            stepNanos.add(System.nanoTime() - start);
+          } catch (RuntimeException e) {
+            if (stepFailures.getAndIncrement() == 0) {
+              System.out.println("[GtsamBench] first step failure: " + e.getMessage());
+            }
+          }
+        });
+    if (!cameras.isEmpty()) {
+      startWorker("gtsam-bench-cameras", FRAME_PERIOD_NANOS, this::simulateFrames);
+    }
+  }
+
+  // Every camera's frame for one capture instant, queued for the robot loop to submit.
+  private void simulateFrames(long start) {
+    long captureNanos = RobotController.getMonotonicTime() - LATENCY_NANOS;
+    if (captureNanos < phaseStartNanos) {
+      return;
+    }
+    var robotPose = truePose(captureNanos);
+    for (var camera : cameras) {
+      var cameraPose = robotPose.plus(camera.mount().robotToCamera());
+      var result = camera.sim().process(LATENCY_NANOS / 1e6, cameraPose, targets);
+      for (var target : result.getTargets()) {
+        double[] corners = new double[8];
+        for (int i = 0; i < 4; i++) {
+          corners[i * 2] = target.getDetectedCorners().get(i).x;
+          corners[i * 2 + 1] = target.getDetectedCorners().get(i).y;
+        }
+        sightings.add(new Sighting(captureNanos / 1000, target.getFiducialId(), corners, camera));
+      }
+    }
+    frameNanos.add(System.nanoTime() - start);
+  }
+
+  @SuppressWarnings("deprecation")
+  private void startWorker(String name, long periodNanos, LongConsumer work) {
+    var worker =
+        new Thread(
             () -> {
-              long start = System.nanoTime();
-              try {
-                stepping.step();
-                stepNanos.add(System.nanoTime() - start);
-              } catch (RuntimeException e) {
-                if (stepFailures.getAndIncrement() == 0) {
-                  System.out.println("[GtsamBench] first step failure: " + e.getMessage());
+              Threads.setCurrentThreadPriority(0);
+              long next = System.nanoTime();
+              while (running) {
+                work.accept(System.nanoTime());
+                next += periodNanos;
+                long wait = next - System.nanoTime();
+                if (wait > 0) {
+                  try {
+                    Thread.sleep(wait / 1_000_000, (int) (wait % 1_000_000));
+                  } catch (InterruptedException e) {
+                    return;
+                  }
+                } else {
+                  next = System.nanoTime();
                 }
               }
-            });
-    stepper.startPeriodic(STEP_PERIOD_SECONDS);
+            },
+            name);
+    worker.setDaemon(true);
+    worker.start();
+    workers.add(worker);
   }
 
   private void report() {
     var phase = PHASES.get(phaseIndex);
     System.out.printf(
-        "[GtsamBench] cameras=%d odometryHz=%.0f tags=%d stepFailures=%d | step ms %s | loop ms %s | submit ms %s"
-            + " | error m %s%n",
+        "[GtsamBench] localizer=%b cameras=%d odometryHz=%.0f tags=%d stepFailures=%d | step ms %s"
+            + " | frame sim ms %s | loop ms %s | submit ms %s | error m %s%n",
+        phase.localizer(),
         phase.cameras(),
         phase.odometryHz(),
-        tagsSeen,
+        tagsSubmitted,
         stepFailures.get(),
         stepNanos.summary(1e6),
+        frameNanos.summary(1e6),
         loopNanos.summary(1e6),
         submitNanos.summary(1e6),
         errorMetres.summary(1));
@@ -267,11 +325,16 @@ public final class GtsamBench implements AutoCloseable {
             new Rotation3d(0, 0, random.nextGaussian() * ODOMETRY_SIGMA)));
   }
 
-  private void closeLocalizer() {
-    if (stepper != null) {
-      stepper.stop();
-      stepper.close();
+  private void stopPhase() {
+    running = false;
+    for (var worker : workers) {
+      try {
+        worker.join();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
     }
+    workers.clear();
     for (var camera : cameras) {
       camera.sim().close();
       camera.camera().close();
@@ -281,7 +344,7 @@ public final class GtsamBench implements AutoCloseable {
 
   @Override
   public void close() {
-    closeLocalizer();
+    stopPhase();
   }
 
   private static final class Stats {
