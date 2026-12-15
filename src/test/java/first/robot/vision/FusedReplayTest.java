@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.wpilib.command3.Scheduler;
@@ -35,15 +34,12 @@ import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.units.Measure;
 
 // A replay estimator handed the same odometry calls and the same accepted frames, with the std
-// devs each one was logged with, should track the fused estimate bit for bit. It does not: see the
-// @Disabled note. Recreated from the test deleted while building #213.
+// devs each one was logged with, should track the fused estimate bit for bit. Recreated from the
+// test deleted while building #213.
 //
-// The scene is DisabledVisionTrustTest's: parked five metres from the red hub's front tags, the
+// The scene: parked five metres from the red hub's front tags, the
 // estimate seeded off, first disabled and then enabled.
 @ResourceLock("timing")
-@Disabled(
-    "Red whenever the sim Pigeon publishes a yaw step between the two reads in one loop, which"
-        + " is wall-clock timing: 20/20 runs here. Bit-exact once both share one read.")
 class FusedReplayTest {
   private static final double LOOP = 0.005;
   private static final Pose2d TRUE_POSE = new Pose2d(2.2, -0.18, Rotation2d.fromDegrees(165));
@@ -122,8 +118,7 @@ class FusedReplayTest {
     for (int i = 0; i < Math.round(RUN / LOOP); i++) {
       drive.updateSteerSeeds();
       drive.updateYawRateHistory();
-      // Two reads, as two estimators in one loop would make. The sim Pigeon's yaw arrives on
-      // Phoenix's own thread, so the second can be one LSB (360/2^17 degrees) newer than the first.
+      // Two reads, as two estimators in one loop would make.
       estimator.odometryUpdate(drive.getGyroOrientation(), drive.getModulePositions());
       baseline.odometryUpdate(drive.getGyroOrientation(), drive.getModulePositions());
       vision.periodic();

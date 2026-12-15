@@ -84,6 +84,13 @@ public class Drive implements Mechanism {
   private static final int SUB_STEPS =
       (int) Math.round(Constants.LOOP_PERIOD.in(Seconds) / SUB_STEP);
   private static final int PHOENIX_ATTEMPTS = 5;
+  // The step the sim Pigeon's yaw moves in: 360/2^17 degrees.
+  private static final double PIGEON_YAW_LSB = 2 * Math.PI / (1 << 17);
+
+  private record GyroSample(Angle yaw, Angle pitch, Angle roll, AngularVelocity yawRate) {
+    static final GyroSample ZERO =
+        new GyroSample(Radians.zero(), Radians.zero(), Radians.zero(), RadiansPerSecond.zero());
+  }
 
   private final SwerveModule[] modules = new SwerveModule[MODULES];
   private final SwerveDriveKinematics kinematics;
@@ -127,6 +134,9 @@ public class Drive implements Mechanism {
   private final SparkOutputSim[] driveOutputSims = new SparkOutputSim[MODULES];
   private final SparkOutputSim[] steerOutputSims = new SparkOutputSim[MODULES];
   private final Pigeon2SimState gyroSim;
+  // What the sim gyro answers with: the last values updateSim wrote. The Pigeon's sim state
+  // publishes on Phoenix's own wall-clock thread, so two reads in one loop could disagree.
+  private GyroSample simGyro = GyroSample.ZERO;
   private Angle simDrift;
   private Angle simYaw;
   private Rotation2d lastTrueRotation;
@@ -227,6 +237,7 @@ public class Drive implements Mechanism {
       physics.resetPose(
           new Pose2d(0, 0, FieldConstants.facingAwayFromDriver(FieldConstants.onRed())));
       gyroSim = gyro.getSimState();
+      simGyro = GyroSample.ZERO;
       simDrift = Radians.zero();
       simYaw = Radians.zero();
       lastTrueRotation = physics.truePose().toPose2d().getRotation();
@@ -621,8 +632,8 @@ public class Drive implements Mechanism {
     var module = modules[DriveConstants.CHARACTERISED_MODULE];
     log.motor(module.getName())
         .voltage(module.getDriveAppliedVoltage())
-        .angularPosition(gyro.getYaw().getValue())
-        .angularVelocity(gyro.getAngularVelocityZWorld().getValue());
+        .angularPosition(gyroYaw())
+        .angularVelocity(gyroYawRate());
   }
 
   // Forward is counter-clockwise, the sign every omega in this project carries.
@@ -646,13 +657,13 @@ public class Drive implements Mechanism {
             coroutine.yield();
           }
 
-          var startYaw = gyro.getYaw().getValue();
+          var startYaw = gyroYaw();
           var startTravel = wheelTravel();
 
           while (true) {
             setVelocities(new ChassisVelocities(0, 0, omega.calculate(target)));
 
-            var turned = gyro.getYaw().getValue().minus(startYaw);
+            var turned = gyroYaw().minus(startYaw);
             double rolled = averageRoll(startTravel);
             characterisationLog.log("WheelRadiusYaw", turned);
             characterisationLog.log("WheelRadiusRoll", Radians.of(rolled));
@@ -729,11 +740,7 @@ public class Drive implements Mechanism {
           var hold = new HeadingHold();
           while (true) {
             driveHoldingHeading(
-                hold,
-                driverVelocities(driver, FieldConstants.onRed()),
-                driverHeading.get(),
-                getGyroOrientation().toRotation2d(),
-                gyro.getAngularVelocityZWorld().getValue().in(RadiansPerSecond));
+                hold, driverVelocities(driver, FieldConstants.onRed()), driverHeading.get());
             coroutine.yield();
           }
         })
@@ -746,18 +753,18 @@ public class Drive implements Mechanism {
         .named("Drive.DriverControl");
   }
 
-  // One loop of driverControl, open to a test that has no gamepad to hand it. The gyro arrives as
-  // arguments because the Phoenix sim publishes on the wall clock, so a test running faster than
-  // real time reads it a varying number of loops late.
+  // One loop of driverControl, open to a test that has no gamepad to hand it.
   void driveHoldingHeading(
-      HeadingHold hold,
-      ChassisVelocities fieldVelocities,
-      Rotation2d driverHeading,
-      Rotation2d yaw,
-      double yawRateRadPerSec) {
+      HeadingHold hold, ChassisVelocities fieldVelocities, Rotation2d driverHeading) {
+    var yaw = getGyroOrientation().toRotation2d();
     var velocities =
         teleopVelocities(
-            hold, fieldVelocities, yaw, yawRateRadPerSec, driverHeading, Timer.getTimestamp());
+            hold,
+            fieldVelocities,
+            yaw,
+            gyroYawRate().in(RadiansPerSecond),
+            driverHeading,
+            Timer.getTimestamp());
     setOpenLoopVelocities(velocities);
 
     var target = hold.isActive() ? Rotation2d.fromRadians(hold.target()) : yaw;
@@ -882,11 +889,22 @@ public class Drive implements Mechanism {
   }
 
   public Rotation3d getGyroOrientation() {
+    if (physics != null) {
+      return new Rotation3d(simGyro.roll(), simGyro.pitch(), simGyro.yaw());
+    }
     // Not Pigeon2.getRotation3d(): through 26.50.0-alpha-1 nothing drives the four quaternion
     // signals it reads in simulation, so it answers identity there for ever. Yaw, pitch and roll
     // are driven, and are the same three numbers.
     return new Rotation3d(
         gyro.getRoll().getValue(), gyro.getPitch().getValue(), gyro.getYaw().getValue());
+  }
+
+  private Angle gyroYaw() {
+    return physics != null ? simGyro.yaw() : gyro.getYaw().getValue();
+  }
+
+  private AngularVelocity gyroYawRate() {
+    return physics != null ? simGyro.yawRate() : gyro.getAngularVelocityZWorld().getValue();
   }
 
   // The steer encoders carry the azimuth and the absolute sensors carry the truth, so the two are
@@ -904,7 +922,7 @@ public class Drive implements Mechanism {
         // something replaces the time base, and a fail-closed gate rejects every frame in silence.
         Timer.getMonotonicTimestamp(),
         // The buffer holds rad/s; the Pigeon signal reports deg/s.
-        gyro.getAngularVelocityZWorld().getValue().in(RadiansPerSecond));
+        gyroYawRate().in(RadiansPerSecond));
   }
 
   public Optional<AngularVelocity> maxAbsYawRate(double startTime, double endTime) {
@@ -991,6 +1009,7 @@ public class Drive implements Mechanism {
 
   public void simulationStart() {
     simYaw = Radians.zero();
+    simGyro = GyroSample.ZERO;
     lastTrueRotation = physics.truePose().toPose2d().getRotation();
     // setYaw's offset is integrated on top of whatever setRawYaw writes, by design, so zeroing
     // one leaves the other's offset in every reading with nothing in the log to show it.
@@ -1088,10 +1107,19 @@ public class Drive implements Mechanism {
     simYaw = simYaw.plus(trueRotation.minus(lastTrueRotation).getMeasure());
     lastTrueRotation = trueRotation;
     simDrift = simDrift.plus(DriveConstants.GYRO_SIM_DRIFT.times(Constants.LOOP_PERIOD));
-    retry(() -> gyroSim.setRawYaw(simYaw.plus(simDrift)));
-    retry(() -> gyroSim.setAngularVelocityZ(RadiansPerSecond.of(physics.trueVelocity().omega)));
+    var yaw = simYaw.plus(simDrift);
+    var yawRate = RadiansPerSecond.of(physics.trueVelocity().omega);
     // WPILib's sign, nose-up negative; the Pigeon's own is unchecked.
     var attitude = physics.trueAttitude();
+    simGyro =
+        new GyroSample(
+            Radians.of(Math.round(yaw.in(Radians) / PIGEON_YAW_LSB) * PIGEON_YAW_LSB),
+            attitude.getMeasureY(),
+            attitude.getMeasureX(),
+            yawRate);
+    // Still written, for anything outside this class that looks at the device.
+    retry(() -> gyroSim.setRawYaw(yaw));
+    retry(() -> gyroSim.setAngularVelocityZ(yawRate));
     retry(() -> gyroSim.setPitch(attitude.getMeasureY()));
     retry(() -> gyroSim.setRoll(attitude.getMeasureX()));
 
