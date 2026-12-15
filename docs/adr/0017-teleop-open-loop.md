@@ -5,3 +5,5 @@ Teleop writes wheel speed as a voltage (the drive feedforward, kS plus kV × spe
 ## Consequences
 
 Teleop never exercises the drive velocity loop, so a wrong kV shows only in auto or characterisation. A wrong kS shows in teleop as a fixed speed lost, or gained, at every stick position.
+
+A teleop binding that hands the drive to a controller, such as `Drive.holdPose` under `whileTrue`, closes the loop like auto: the controller is holding a pose, and a shove it answers is a disturbance it should reject.
