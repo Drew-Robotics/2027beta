@@ -1,0 +1,206 @@
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+package first.robot;
+
+import static org.wpilib.units.Units.MetersPerSecond;
+import static org.wpilib.units.Units.Seconds;
+
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.geometry.Twist2d;
+import org.wpilib.math.kinematics.ChassisAccelerations;
+import org.wpilib.math.kinematics.ChassisVelocities;
+import org.wpilib.math.kinematics.Kinematics;
+import org.wpilib.math.kinematics.SwerveDriveKinematics;
+import org.wpilib.math.kinematics.SwerveModuleAcceleration;
+import org.wpilib.math.kinematics.SwerveModulePosition;
+import org.wpilib.math.kinematics.SwerveModuleVelocity;
+
+// SwerveDriveKinematics, except that each odometry twist leaves out the wheels that disagree with
+// one rigid chassis. Odometry3d calls toTwist2d once per update, so each call is one cycle, and
+// the gyro's yaw over that cycle has to be handed in first: the interface carries only wheels.
+public final class SlipRejectingKinematics
+    implements Kinematics<
+        SwerveModulePosition[], SwerveModuleVelocity[], SwerveModuleAcceleration[]> {
+  private static final int MODULES = 4;
+  private static final int MIN_MODULES = 2;
+  private static final double PERIOD = Constants.LOOP_PERIOD.in(Seconds);
+  private static final double LIMIT =
+      DriveConstants.SLIP_RESIDUAL_LIMIT.in(MetersPerSecond) * PERIOD;
+
+  private final SwerveDriveKinematics kinematics;
+  private final boolean rejecting;
+  private final double[] moduleX = new double[MODULES];
+  private final double[] moduleY = new double[MODULES];
+
+  private final double[] dx = new double[MODULES];
+  private final double[] dy = new double[MODULES];
+  private final double[] residuals = new double[MODULES];
+  private final boolean[] flagged = new boolean[MODULES];
+  private final int[] outlierCycles = new int[MODULES];
+  private final int[] holdCycles = new int[MODULES];
+  private int modulesUsed = MODULES;
+  private double yawDelta;
+  private double lastDx;
+  private double lastDy;
+
+  public SlipRejectingKinematics(SwerveDriveKinematics kinematics, boolean rejecting) {
+    this.kinematics = kinematics;
+    this.rejecting = rejecting;
+    Translation2d[] modules = kinematics.getModules();
+    for (int i = 0; i < MODULES; i++) {
+      moduleX[i] = modules[i].getX();
+      moduleY[i] = modules[i].getY();
+    }
+  }
+
+  public void setGyroYawDelta(double radians) {
+    yawDelta = radians;
+  }
+
+  @Override
+  public Twist2d toTwist2d(SwerveModulePosition[] start, SwerveModulePosition[] end) {
+    // Each wheel's travel with the gyro's rotation taken out, so a rigid chassis leaves all four
+    // equal to its translation, and only (dx, dy) is fitted.
+    for (int i = 0; i < MODULES; i++) {
+      double distance = end[i].distance - start[i].distance;
+      dx[i] = distance * end[i].angle.getCos() + yawDelta * moduleY[i];
+      dy[i] = distance * end[i].angle.getSin() - yawDelta * moduleX[i];
+    }
+    int all = (1 << MODULES) - 1;
+    for (int i = 0; i < MODULES; i++) {
+      residuals[i] = leaveOneOut(i, all) / PERIOD;
+    }
+    int agreeing = consensus();
+    lastDx = mean(dx, agreeing);
+    lastDy = mean(dy, agreeing);
+    updateFlags(agreeing);
+
+    int used = 0;
+    for (int i = 0; i < MODULES; i++) {
+      if (!flagged[i]) {
+        used |= 1 << i;
+      }
+    }
+    if (Integer.bitCount(used) < MIN_MODULES) {
+      used = all;
+    }
+    if (!rejecting) {
+      modulesUsed = MODULES;
+      return kinematics.toTwist2d(start, end);
+    }
+    modulesUsed = Integer.bitCount(used);
+    return new Twist2d(mean(dx, used), mean(dy, used), yawDelta);
+  }
+
+  // The largest set of wheels that agree with each other. Two pairs can agree equally, both
+  // wheels on one axle spinning up together, and then the pair that kept the chassis's last
+  // motion is believed: the body's speed cannot change by a slip's worth in one cycle.
+  private int consensus() {
+    int best = 0;
+    double bestJump = Double.POSITIVE_INFINITY;
+    for (int size = MODULES; size >= MIN_MODULES && best == 0; size--) {
+      for (int set = 1; set < 1 << MODULES; set++) {
+        if (Integer.bitCount(set) != size || !agrees(set)) {
+          continue;
+        }
+        double jump = Math.hypot(mean(dx, set) - lastDx, mean(dy, set) - lastDy);
+        if (jump < bestJump) {
+          best = set;
+          bestJump = jump;
+        }
+      }
+    }
+    return best;
+  }
+
+  private boolean agrees(int set) {
+    for (int i = 0; i < MODULES; i++) {
+      if ((set & 1 << i) != 0 && leaveOneOut(i, set) > LIMIT) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private void updateFlags(int agreeing) {
+    for (int i = 0; i < MODULES; i++) {
+      boolean outlier = (agreeing & 1 << i) == 0;
+      outlierCycles[i] = outlier ? outlierCycles[i] + 1 : 0;
+      if (outlierCycles[i] >= DriveConstants.SLIP_ONSET_CYCLES) {
+        holdCycles[i] = DriveConstants.SLIP_HOLD_CYCLES;
+        flagged[i] = true;
+      } else if (holdCycles[i] > 0) {
+        holdCycles[i]--;
+        flagged[i] = true;
+      } else {
+        flagged[i] = false;
+      }
+    }
+  }
+
+  private double leaveOneOut(int module, int set) {
+    int others = set & ~(1 << module);
+    return Math.hypot(dx[module] - mean(dx, others), dy[module] - mean(dy, others));
+  }
+
+  private static double mean(double[] values, int set) {
+    double sum = 0;
+    for (int i = 0; i < MODULES; i++) {
+      if ((set & 1 << i) != 0) {
+        sum += values[i];
+      }
+    }
+    return sum / Integer.bitCount(set);
+  }
+
+  // Metres per second, each wheel's distance from the fit of the other three.
+  public double[] residuals() {
+    return residuals.clone();
+  }
+
+  public boolean[] slipDetected() {
+    return flagged.clone();
+  }
+
+  public int modulesUsed() {
+    return modulesUsed;
+  }
+
+  @Override
+  public ChassisVelocities toChassisVelocities(SwerveModuleVelocity[] wheelVelocities) {
+    return kinematics.toChassisVelocities(wheelVelocities);
+  }
+
+  @Override
+  public SwerveModuleVelocity[] toWheelVelocities(ChassisVelocities chassisVelocities) {
+    return kinematics.toWheelVelocities(chassisVelocities);
+  }
+
+  @Override
+  public ChassisAccelerations toChassisAccelerations(SwerveModuleAcceleration[] accelerations) {
+    return kinematics.toChassisAccelerations(accelerations);
+  }
+
+  @Override
+  public SwerveModuleAcceleration[] toWheelAccelerations(ChassisAccelerations accelerations) {
+    return kinematics.toWheelAccelerations(accelerations);
+  }
+
+  @Override
+  public SwerveModulePosition[] copy(SwerveModulePosition[] positions) {
+    return kinematics.copy(positions);
+  }
+
+  @Override
+  public void copyInto(SwerveModulePosition[] from, SwerveModulePosition[] into) {
+    kinematics.copyInto(from, into);
+  }
+
+  @Override
+  public SwerveModulePosition[] interpolate(
+      SwerveModulePosition[] start, SwerveModulePosition[] end, double t) {
+    return kinematics.interpolate(start, end, t);
+  }
+}
