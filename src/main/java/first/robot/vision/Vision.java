@@ -19,12 +19,16 @@ import org.photonvision.PhotonPoseEstimator;
 import org.photonvision.targeting.MultiTargetPNPResult;
 import org.photonvision.targeting.PhotonPipelineResult;
 import org.photonvision.targeting.PhotonTrackedTarget;
+import org.wpilib.driverstation.RobotState;
 import org.wpilib.fields.Field;
 import org.wpilib.fields.Fields;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.linalg.Matrix;
+import org.wpilib.math.numbers.N1;
+import org.wpilib.math.numbers.N4;
 import org.wpilib.system.Timer;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.util.runtime.RuntimeLoader;
@@ -155,7 +159,7 @@ public final class Vision implements AutoCloseable {
     double distance =
         PoseLimits.averageTagDistance(estimate.estimatedPose.plus(robotToCamera), tags);
     int tagCount = solve.fiducialIDsUsed.size();
-    var stdDevs = config.stdDevModel().stdDevs(distance, tagCount, feed.mount().stdDevFactor());
+    var stdDevs = stdDevs(feed.mount(), distance, tagCount);
 
     var log = feed.log();
     log.log("Measurement", estimate.estimatedPose, Pose3d.struct);
@@ -168,6 +172,15 @@ public final class Vision implements AutoCloseable {
     if (accepted) {
       estimator.visionUpdate(estimate.estimatedPose, capture, stdDevs);
     }
+  }
+
+  // Sitting disabled, the robot is not moving, so vision is allowed to outweigh odometry and pull a
+  // misplaced estimate onto where it was set down. A multiplier, so the model's shape survives.
+  private Matrix<N4, N1> stdDevs(Camera mount, double distance, int tagCount) {
+    var stdDevs = config.stdDevModel().stdDevs(distance, tagCount, mount.stdDevFactor());
+    return RobotState.isDisabled()
+        ? stdDevs.times(VisionConstants.DISABLED_STD_DEV_FACTOR)
+        : stdDevs;
   }
 
   public void updateSim() {

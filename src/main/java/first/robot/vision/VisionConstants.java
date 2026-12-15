@@ -20,6 +20,8 @@ public final class VisionConstants {
   public static final PoseLimits POSE_LIMITS =
       new PoseLimits(Meters.of(0.5), Meters.of(-0.5), Meters.of(1.0), Meters.of(7.0));
 
+  public static final double DISABLED_STD_DEV_FACTOR = 0.3;
+
   // Placeholders until the cameras are mounted: one each way along the robot's long axis, tilted
   // up toward tag height. Nose-up is negative pitch.
   public static final VisionConfig VISION =
