@@ -61,6 +61,7 @@ class SlipDetectionSimTest {
   private static final OnboardLoopSim[] steerLoops = new OnboardLoopSim[MODULES];
   private static final double[] driveVolts = new double[MODULES];
   private static SimModuleState[] state;
+  private static double now;
 
   private static MockTelemetryBackend backend;
   private static DataLogWriter dataLog;
@@ -106,10 +107,22 @@ class SlipDetectionSimTest {
 
     rejecting =
         new PoseEstimator(
-            kinematics, gyroHeading(), modulePositions(), START, log.getTable("Rejecting"), true);
+            kinematics,
+            gyroHeading(),
+            modulePositions(),
+            START,
+            log.getTable("Rejecting"),
+            () -> now,
+            true);
     plain =
         new PoseEstimator(
-            kinematics, gyroHeading(), modulePositions(), START, log.getTable("Plain"), false);
+            kinematics,
+            gyroHeading(),
+            modulePositions(),
+            START,
+            log.getTable("Plain"),
+            () -> now,
+            false);
 
     run(0, 0.5);
     // Braking moves the load forward, and the back wheels lock.
@@ -156,6 +169,7 @@ class SlipDetectionSimTest {
         }
       }
       slipped.add(slip);
+      now += LOOP;
       maxYawRate = Math.max(maxYawRate, Math.abs(sim.trueVelocity().omega));
     }
   }

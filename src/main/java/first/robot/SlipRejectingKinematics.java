@@ -19,15 +19,14 @@ import org.wpilib.math.kinematics.SwerveModuleVelocity;
 
 // SwerveDriveKinematics, except that each odometry twist leaves out the wheels that disagree with
 // one rigid chassis. Odometry3d calls toTwist2d once per update, so each call is one cycle, and
-// the gyro's yaw over that cycle has to be handed in first: the interface carries only wheels.
+// the gyro's yaw and the cycle's length have to be handed in first: the interface carries only
+// wheels.
 public final class SlipRejectingKinematics
     implements Kinematics<
         SwerveModulePosition[], SwerveModuleVelocity[], SwerveModuleAcceleration[]> {
   private static final int MODULES = 4;
   private static final int MIN_MODULES = 2;
-  private static final double PERIOD = Constants.LOOP_PERIOD.in(Seconds);
-  private static final double LIMIT =
-      DriveConstants.SLIP_RESIDUAL_LIMIT.in(MetersPerSecond) * PERIOD;
+  private static final double LIMIT = DriveConstants.SLIP_RESIDUAL_LIMIT.in(MetersPerSecond);
 
   private final SwerveDriveKinematics kinematics;
   private final boolean rejecting;
@@ -44,6 +43,7 @@ public final class SlipRejectingKinematics
   private final int[] holdCycles = new int[MODULES];
   private int usedModules = MODULES;
   private double yawDelta;
+  private double cycleSeconds = Constants.LOOP_PERIOD.in(Seconds);
   private double lastDx;
   private double lastDy;
 
@@ -57,8 +57,9 @@ public final class SlipRejectingKinematics
     }
   }
 
-  public void setGyroYawDelta(double radians) {
-    yawDelta = radians;
+  public void startCycle(double gyroYawDeltaRadians, double seconds) {
+    yawDelta = gyroYawDeltaRadians;
+    cycleSeconds = seconds;
   }
 
   @Override
@@ -74,7 +75,7 @@ public final class SlipRejectingKinematics
     }
     int all = (1 << MODULES) - 1;
     for (int i = 0; i < MODULES; i++) {
-      moduleResiduals[i] = leaveOneOut(i, all) / PERIOD;
+      moduleResiduals[i] = leaveOneOut(i, all) / cycleSeconds;
     }
     int agreeing = consensus();
     int reference = agreeing == 0 ? all : agreeing;
@@ -123,7 +124,7 @@ public final class SlipRejectingKinematics
 
   private boolean agrees(int set) {
     for (int i = 0; i < MODULES; i++) {
-      if ((set & 1 << i) != 0 && leaveOneOut(i, set) > LIMIT) {
+      if ((set & 1 << i) != 0 && leaveOneOut(i, set) > LIMIT * cycleSeconds) {
         return false;
       }
     }

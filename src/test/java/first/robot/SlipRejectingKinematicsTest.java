@@ -112,15 +112,38 @@ class SlipRejectingKinematicsTest {
     assertTwist(rigidTwist(), twist);
   }
 
+  // A loop that overran is a longer cycle, not a faster wheel.
+  @Test
+  void anOverrunCycleReportsTheResidualInMetresPerSecond() {
+    var slip = new double[MODULES];
+    slip[FRONT_RIGHT] = 1.0;
+
+    cycle(advance(positions, slip, 2 * PERIOD), 2 * PERIOD);
+
+    assertEquals(1.0, kinematics.residuals()[FRONT_RIGHT], 1e-6);
+  }
+
+  @Test
+  void aWheelUnderTheLimitOverOverrunCyclesIsNotFlagged() {
+    var slip = new double[MODULES];
+    slip[FRONT_RIGHT] = 0.08;
+
+    cycle(advance(positions, slip, 2 * PERIOD), 2 * PERIOD);
+    cycle(advance(positions, slip, 2 * PERIOD), 2 * PERIOD);
+
+    assertArrayEquals(new boolean[MODULES], kinematics.slipDetected());
+    assertEquals(4, kinematics.modulesUsed());
+  }
+
   @Test
   void turnedOffItFlagsButStillGivesWpilibsTwist() {
     var plain = new SlipRejectingKinematics(wpilib, false);
     var slip = new double[MODULES];
     slip[FRONT_RIGHT] = 1.0;
-    plain.setGyroYawDelta(motion.omega * PERIOD);
+    plain.startCycle(motion.omega * PERIOD, PERIOD);
     var first = advance(positions, slip);
     plain.toTwist2d(positions, first);
-    plain.setGyroYawDelta(motion.omega * PERIOD);
+    plain.startCycle(motion.omega * PERIOD, PERIOD);
     var second = advance(first, slip);
 
     var twist = plain.toTwist2d(first, second);
@@ -131,7 +154,11 @@ class SlipRejectingKinematicsTest {
   }
 
   private Twist2d cycle(SwerveModulePosition[] next) {
-    kinematics.setGyroYawDelta(motion.omega * PERIOD);
+    return cycle(next, PERIOD);
+  }
+
+  private Twist2d cycle(SwerveModulePosition[] next, double seconds) {
+    kinematics.startCycle(motion.omega * seconds, seconds);
     var twist = kinematics.toTwist2d(positions, next);
     positions = next;
     return twist;
@@ -139,12 +166,17 @@ class SlipRejectingKinematicsTest {
 
   // Each wheel moves as the rigid chassis says, plus its own slip along the wheel in m/s.
   private SwerveModulePosition[] advance(SwerveModulePosition[] from, double[] slip) {
+    return advance(from, slip, PERIOD);
+  }
+
+  private SwerveModulePosition[] advance(
+      SwerveModulePosition[] from, double[] slip, double seconds) {
     var velocities = wpilib.toSwerveModuleVelocities(motion);
     var next = new SwerveModulePosition[MODULES];
     for (int i = 0; i < MODULES; i++) {
       next[i] =
           new SwerveModulePosition(
-              from[i].distance + (velocities[i].velocity + slip[i]) * PERIOD, velocities[i].angle);
+              from[i].distance + (velocities[i].velocity + slip[i]) * seconds, velocities[i].angle);
     }
     return next;
   }

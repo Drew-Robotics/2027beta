@@ -136,7 +136,7 @@ class VisionReplayTest {
 
   private PoseEstimator estimator(TelemetryTable log) {
     return new PoseEstimator(
-        kinematics, Rotation3d.ZERO, positions(0), Pose2d.ZERO, log, () -> now);
+        kinematics, Rotation3d.ZERO, positions(0), Pose2d.ZERO, log, () -> now, true);
   }
 
   // A gentle arc, so a correction in any axis carries forward differently through the replay.
