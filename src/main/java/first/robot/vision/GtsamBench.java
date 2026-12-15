@@ -56,6 +56,8 @@ public final class GtsamBench implements AutoCloseable {
       LIMIT_ARENAS
           ? List.of(new Phase("full, 2 arenas", true, true, 1, 200))
           : List.of(
+              new Phase("baseline", false, false, 0, 0),
+              new Phase("camera sim only", false, false, 1, 0),
               new Phase("odometry only", true, false, 0, 200),
               new Phase("full", true, true, 1, 200));
   private static final double PHASE_SECONDS = 60;
