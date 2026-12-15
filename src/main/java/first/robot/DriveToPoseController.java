@@ -67,8 +67,9 @@ public final class DriveToPoseController {
   private final TelemetryTable telemetry;
 
   private boolean started;
-  private double startSeconds;
   private double plannedSeconds;
+  private double deadlineSeconds;
+  private Pose2d lastEstimate;
   private Translation2d setpointTranslation;
   private double setpointLinearVelocity;
   private Rotation2d setpointHeading;
@@ -115,31 +116,28 @@ public final class DriveToPoseController {
 
     if (!started) {
       started = true;
-      startSeconds = clockSeconds.getAsDouble();
+      deadlineSeconds = Double.NEGATIVE_INFINITY;
       seedTranslation(current, measuredField, direction);
       seedHeading(current, measuredField);
-      plannedSeconds =
-          Math.max(
-              TrapezoidProfile.generate(
-                      linearConstraints,
-                      new TrapezoidProfile.State(distance, setpointLinearVelocity),
-                      GOAL)
-                  .duration(),
-              TrapezoidProfile.generate(
-                      thetaConstraints,
-                      new TrapezoidProfile.State(headingError, setpointOmega),
-                      GOAL)
-                  .duration());
+      replan(target, direction);
     }
-
+    boolean reseeded = false;
     if (Math.abs(setpointDistance(target, direction) - distance)
         > config.linearResetError().in(Meters)) {
       seedTranslation(current, measuredField, direction);
+      reseeded = true;
     }
     if (Math.abs(current.getRotation().minus(setpointHeading).getRadians())
         > config.thetaResetError().in(Radians)) {
       seedHeading(current, measuredField);
+      reseeded = true;
     }
+    // Only an estimate that jumped earns a new plan's time. A robot that has fallen a reset error
+    // behind its own profile re-seeds too, and that is what the timeout is for.
+    if (reseeded && jumped(current)) {
+      replan(target, direction);
+    }
+    lastEstimate = current;
 
     // Distance from the target, so the goal is zero and a velocity away from it is positive.
     var linear =
@@ -191,6 +189,38 @@ public final class DriveToPoseController {
     return new Output(
         new ChassisVelocities(velocity.getX(), velocity.getY(), omega),
         new ChassisAccelerations(acceleration.getX(), acceleration.getY(), alpha));
+  }
+
+  private boolean jumped(Pose2d current) {
+    return lastEstimate != null
+        && (current.getTranslation().getDistance(lastEstimate.getTranslation())
+                > config.linearResetError().in(Meters)
+            || Math.abs(current.getRotation().minus(lastEstimate.getRotation()).getRadians())
+                > config.thetaResetError().in(Radians));
+  }
+
+  private void replan(Pose2d target, Translation2d direction) {
+    double seconds =
+        Math.max(
+            TrapezoidProfile.generate(
+                    linearConstraints,
+                    new TrapezoidProfile.State(
+                        setpointDistance(target, direction), setpointLinearVelocity),
+                    GOAL)
+                .duration(),
+            TrapezoidProfile.generate(
+                    thetaConstraints,
+                    new TrapezoidProfile.State(
+                        setpointHeading.minus(target.getRotation()).getRadians(), setpointOmega),
+                    GOAL)
+                .duration());
+    if (deadlineSeconds == Double.NEGATIVE_INFINITY) {
+      plannedSeconds = seconds;
+    }
+    deadlineSeconds =
+        Math.max(
+            deadlineSeconds,
+            clockSeconds.getAsDouble() + seconds + config.timeoutMargin().in(Seconds));
   }
 
   // Signed like the distance: negative once the setpoint is past the target on this line.
@@ -252,9 +282,7 @@ public final class DriveToPoseController {
   }
 
   public boolean timedOut() {
-    return started
-        && clockSeconds.getAsDouble() - startSeconds
-            >= plannedSeconds + config.timeoutMargin().in(Seconds);
+    return started && clockSeconds.getAsDouble() >= deadlineSeconds;
   }
 
   private void logSetpoint(

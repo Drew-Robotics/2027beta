@@ -172,6 +172,24 @@ class DriveToPoseTest {
         "the profile setpoint jumped " + setpointStep + " m, so the correction re-seeded it");
   }
 
+  // An estimate that jumps past the reset error, as a vision correction can, is a new plan, and
+  // the timeout is counted against that plan.
+  @Test
+  void aReseedLateInThePlanPushesTheTimeoutBack() {
+    var controller = new DriveToPoseController(CONFIG, () -> now, log);
+    var target = new Pose2d(0.5, 0, Rotation2d.ZERO);
+    var far = new Pose2d(-2.5, 0, Rotation2d.ZERO);
+    controller.calculate(Pose2d.ZERO, new ChassisVelocities(), target);
+    double firstDeadline = controller.profileSeconds() + CONFIG.timeoutMargin().in(Seconds);
+
+    now = firstDeadline - 0.05;
+    controller.calculate(far, new ChassisVelocities(), target);
+    now = firstDeadline + 0.05;
+    controller.calculate(far, new ChassisVelocities(), target);
+
+    assertTrue(!controller.timedOut(), "timed out on the plan the reseed replaced");
+  }
+
   private interface Estimate {
     Pose2d of(Pose2d truth, double seconds);
   }
