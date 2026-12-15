@@ -129,6 +129,10 @@ public final class Vision implements AutoCloseable {
   private void gate(Feed feed, EstimatedRobotPose estimate, MultiTargetPNPResult solve) {
     double capture = estimate.timestampSeconds;
     double now = Timer.getMonotonicTimestamp();
+    // Over the tags the solve used, since the frame's targets also hold any it dropped.
+    var tags =
+        solve.fiducialIDsUsed.stream().flatMap(id -> layout.getTagPose(id).stream()).toList();
+    var robotToCamera = feed.mount().robotToCamera();
     String reason;
     if (capture > now) {
       // A clock disagreement, and a window that ends before it starts throws.
@@ -142,12 +146,14 @@ public final class Vision implements AutoCloseable {
       } else if (yawRate.get().gt(config.maxYawRate())) {
         reason = "Spinning";
       } else {
-        reason = "";
+        reason = config.poseLimits().reason(estimate.estimatedPose, robotToCamera, tags);
       }
     }
     boolean accepted = reason.isEmpty();
 
-    double distance = averageTagDistance(feed.mount(), estimate.estimatedPose, solve);
+    // With no tag in the layout the distance is infinite, and so is every std dev.
+    double distance =
+        PoseLimits.averageTagDistance(estimate.estimatedPose.plus(robotToCamera), tags);
     int tagCount = solve.fiducialIDsUsed.size();
     var stdDevs = config.stdDevModel().stdDevs(distance, tagCount, feed.mount().stdDevFactor());
 
@@ -162,18 +168,6 @@ public final class Vision implements AutoCloseable {
     if (accepted) {
       estimator.visionUpdate(estimate.estimatedPose, capture, stdDevs);
     }
-  }
-
-  // Over the tags the solve used, since the frame's targets also hold any it dropped, and from the
-  // solved camera pose. With no tag in the layout the distance is infinite, and so is every std
-  // dev.
-  private double averageTagDistance(Camera mount, Pose3d robot, MultiTargetPNPResult solve) {
-    var camera = robot.plus(mount.robotToCamera()).getTranslation();
-    return solve.fiducialIDsUsed.stream()
-        .flatMap(id -> layout.getTagPose(id).stream())
-        .mapToDouble(tag -> tag.getTranslation().getDistance(camera))
-        .average()
-        .orElse(Double.POSITIVE_INFINITY);
   }
 
   public void updateSim() {
