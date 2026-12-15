@@ -11,6 +11,6 @@ public final class Main {
 
   public static void main(String... args) {
     // startRobot now takes a Supplier, not the template's Class.
-    RobotBase.startRobot(first.robot.vision.GtsamBenchRobot::new);
+    RobotBase.startRobot(first.robot.Robot::new);
   }
 }
