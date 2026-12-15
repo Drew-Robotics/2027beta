@@ -15,9 +15,10 @@ import org.wpilib.math.geometry.Transform3d;
 public final class VisionConstants {
   private VisionConstants() {}
 
-  // 6328's 2026 field margin and heights, and 5687's tag distance.
+  // 6328's 2026 field margin and heights. The tag distance is past 5687's 6 m, because the std
+  // devs already distrust range and the sim's far runs sit at 6.4-6.6 m (ADR 0012).
   public static final PoseLimits POSE_LIMITS =
-      new PoseLimits(Meters.of(0.5), Meters.of(-0.5), Meters.of(1.0), Meters.of(6.0));
+      new PoseLimits(Meters.of(0.5), Meters.of(-0.5), Meters.of(1.0), Meters.of(7.0));
 
   // Placeholders until the cameras are mounted: one each way along the robot's long axis, tilted
   // up toward tag height. Nose-up is negative pitch.

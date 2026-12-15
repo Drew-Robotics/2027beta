@@ -34,8 +34,7 @@ class PoseLimitsTest {
     "0, 4.3346, ''",
     "0, -4.3346, ''",
   })
-  void aPoseAMetrePastAWallIsOutsideTheFieldAndThreeTenthsIsNot(
-      double x, double y, String reason) {
+  void aPoseAMetrePastAWallIsOutsideTheFieldAndThreeTenthsIsNot(double x, double y, String reason) {
     assertEquals(reason, LIMITS.reason(at(x, y, 0), AT_CENTRE, tagsAt(x, y, 0, 3.0)));
   }
 
@@ -72,16 +71,16 @@ class PoseLimitsTest {
   @CsvSource({
     "8.0, TagsTooFar",
     "3.0, ''",
-    "6.001, TagsTooFar",
-    "5.999, ''",
+    "7.001, TagsTooFar",
+    "6.999, ''",
   })
-  void tagsMoreThanSixMetresAwayOnAverageAreTooFar(double distance, String reason) {
+  void tagsMoreThanSevenMetresAwayOnAverageAreTooFar(double distance, String reason) {
     assertEquals(reason, LIMITS.reason(at(0, 0, 0), AT_CENTRE, tagsAt(0, 0, 0, distance)));
   }
 
   @Test
   void theDistanceIsTheMeanOverTheTagsUsed() {
-    var tags = List.of(tagAhead(0, 0, 0, 5.0), tagAhead(0, 0, 0, 7.2));
+    var tags = List.of(tagAhead(0, 0, 0, 6.0), tagAhead(0, 0, 0, 8.2));
 
     assertEquals("TagsTooFar", LIMITS.reason(at(0, 0, 0), AT_CENTRE, tags));
   }
@@ -89,7 +88,7 @@ class PoseLimitsTest {
   @Test
   void theDistanceIsFromTheCameraNotTheRobot() {
     var aMetreAhead = new Transform3d(1.0, 0, 0, new Rotation3d());
-    var tags = List.of(tagAhead(0, 0, 0, 6.5));
+    var tags = List.of(tagAhead(0, 0, 0, 7.5));
 
     assertEquals("", LIMITS.reason(at(0, 0, 0), aMetreAhead, tags));
     assertEquals("TagsTooFar", LIMITS.reason(at(0, 0, 0), AT_CENTRE, tags));
@@ -107,8 +106,7 @@ class PoseLimitsTest {
 
   // Two tags this far from (x, y, z), one along each of +X and +Y, so the mean is the distance.
   private static List<Pose3d> tagsAt(double x, double y, double z, double distance) {
-    return List.of(
-        tagAhead(x, y, z, distance), new Pose3d(x, y + distance, z, new Rotation3d()));
+    return List.of(tagAhead(x, y, z, distance), new Pose3d(x, y + distance, z, new Rotation3d()));
   }
 
   private static Pose3d tagAhead(double x, double y, double z, double distance) {
