@@ -36,6 +36,8 @@ public final class SlipRejectingKinematics
 
   private final double[] dx = new double[MODULES];
   private final double[] dy = new double[MODULES];
+  private final double[] alongX = new double[MODULES];
+  private final double[] alongY = new double[MODULES];
   private final double[] residuals = new double[MODULES];
   private final boolean[] flagged = new boolean[MODULES];
   private final int[] outlierCycles = new int[MODULES];
@@ -65,16 +67,19 @@ public final class SlipRejectingKinematics
     // equal to its translation, and only (dx, dy) is fitted.
     for (int i = 0; i < MODULES; i++) {
       double distance = end[i].distance - start[i].distance;
-      dx[i] = distance * end[i].angle.getCos() + yawDelta * moduleY[i];
-      dy[i] = distance * end[i].angle.getSin() - yawDelta * moduleX[i];
+      alongX[i] = end[i].angle.getCos();
+      alongY[i] = end[i].angle.getSin();
+      dx[i] = distance * alongX[i] + yawDelta * moduleY[i];
+      dy[i] = distance * alongY[i] - yawDelta * moduleX[i];
     }
     int all = (1 << MODULES) - 1;
     for (int i = 0; i < MODULES; i++) {
       residuals[i] = leaveOneOut(i, all) / PERIOD;
     }
     int agreeing = consensus();
-    lastDx = mean(dx, agreeing);
-    lastDy = mean(dy, agreeing);
+    int reference = agreeing == 0 ? all : agreeing;
+    lastDx = mean(dx, reference);
+    lastDy = mean(dy, reference);
     updateFlags(agreeing);
 
     int used = 0;
@@ -94,9 +99,10 @@ public final class SlipRejectingKinematics
     return new Twist2d(mean(dx, used), mean(dy, used), yawDelta);
   }
 
-  // The largest set of wheels that agree with each other. Two pairs can agree equally, both
-  // wheels on one axle spinning up together, and then the pair that kept the chassis's last
-  // motion is believed: the body's speed cannot change by a slip's worth in one cycle.
+  // The largest set of wheels that agree with each other, or none. Two pairs can agree equally,
+  // both wheels on one axle spinning up together, and then the pair that kept the chassis's last
+  // motion is believed: the body's speed cannot change by a slip's worth in one cycle. Four
+  // wheels scattered every way have no consensus, and every wheel is an outlier.
   private int consensus() {
     int best = 0;
     double bestJump = Double.POSITIVE_INFINITY;
@@ -140,9 +146,13 @@ public final class SlipRejectingKinematics
     }
   }
 
+  // Along the wheel only, which is all its encoder measures. Across it, a wheel reports nothing,
+  // and a difference there is the fit's own rotation, not anything the wheel said.
   private double leaveOneOut(int module, int set) {
     int others = set & ~(1 << module);
-    return Math.hypot(dx[module] - mean(dx, others), dy[module] - mean(dy, others));
+    return Math.abs(
+        (dx[module] - mean(dx, others)) * alongX[module]
+            + (dy[module] - mean(dy, others)) * alongY[module]);
   }
 
   private static double mean(double[] values, int set) {
@@ -155,7 +165,7 @@ public final class SlipRejectingKinematics
     return sum / Integer.bitCount(set);
   }
 
-  // Metres per second, each wheel's distance from the fit of the other three.
+  // Metres per second, each wheel's distance from the fit of the other three, along the wheel.
   public double[] residuals() {
     return residuals.clone();
   }

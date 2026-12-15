@@ -77,13 +77,13 @@ class SlipRejectingKinematicsTest {
   }
 
   @Test
-  void theFlagIsHeldForFourCyclesAfterTheWheelAgrees() {
+  void theFlagIsHeldForAFewCyclesAfterTheWheelAgrees() {
     var slip = new double[MODULES];
     slip[FRONT_RIGHT] = 1.0;
     cycle(advance(positions, slip));
     cycle(advance(positions, slip));
 
-    for (int held = 0; held < 4; held++) {
+    for (int held = 0; held < DriveConstants.SLIP_HOLD_CYCLES; held++) {
       cycle(advance(positions, new double[MODULES]));
       assertEquals(3, kinematics.modulesUsed(), "released after " + held + " cycles");
     }

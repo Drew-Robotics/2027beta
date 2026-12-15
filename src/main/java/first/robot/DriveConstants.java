@@ -234,11 +234,12 @@ public final class DriveConstants {
   // measures the drift.
   public static final Matrix<N4, N1> STATE_STD_DEVS = VecBuilder.fill(0.1, 0.1, 0.1, 0.1);
 
-  // A wheel this far from the rigid-body fit of the other three is slipping. See ADR 0012.
-  public static final LinearVelocity SLIP_RESIDUAL_LIMIT = MetersPerSecond.of(0.25);
-  // Robot loops, so 10 ms to flag and 20 ms held after the wheel agrees again.
+  // A wheel this far from the rigid-body fit of the other three is slipping: three times the
+  // simulated FigureEight's quiet p99.9 of 0.040 m/s. [unverified] on carpet; see ADR 0012.
+  public static final LinearVelocity SLIP_RESIDUAL_LIMIT = MetersPerSecond.of(0.12);
+  // Robot loops: 10 ms to flag, and held 5 ms after the wheel agrees again.
   public static final int SLIP_ONSET_CYCLES = 2;
-  public static final int SLIP_HOLD_CYCLES = 4;
+  public static final int SLIP_HOLD_CYCLES = 1;
 
   // SwerveDrivePoseEstimator3d keeps its own 1.5 s of odometry and drops anything older, and its
   // BUFFER_DURATION is private so this cannot be read off it. Shorter here is a second staleness

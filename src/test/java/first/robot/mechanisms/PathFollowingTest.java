@@ -17,18 +17,24 @@ import first.robot.DriveConstants;
 import first.robot.FieldConstants;
 import first.robot.HolonomicPathFollower;
 import first.robot.PlannedPath;
+import first.robot.PoseEstimator;
 import first.robot.TrajectoryLoader;
 import first.robot.WheelForces;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SimModuleState;
 import first.robot.sim.SwerveDriveSim;
 import first.robot.sim.SwerveSimConfig;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.internal.UnitTelemetry;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
+import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
 import org.wpilib.system.Filesystem;
 import org.wpilib.telemetry.MockTelemetryBackend;
@@ -63,6 +69,11 @@ class PathFollowingTest {
   private MockTelemetryBackend backend;
   private TelemetryTable log;
   private double now;
+  private PoseEstimator odometry;
+  private boolean[] slipping = new boolean[MODULES];
+  private final List<boolean[]> slipped = new ArrayList<>();
+  private final List<boolean[]> flagged = new ArrayList<>();
+  private final List<double[]> residuals = new ArrayList<>();
 
   @BeforeEach
   void setUp() {
@@ -124,6 +135,32 @@ class PathFollowingTest {
     drive("FigureEight", Meters.of(0.08), Degrees.of(5), Seconds.of(2));
   }
 
+  // The wheels hold their grip all the way round, so a wheel the odometry leaves out is a false
+  // alarm. The quiet residuals printed here are what SLIP_RESIDUAL_LIMIT was set against.
+  @Test
+  void noWheelIsFlaggedAsSlippingOnAFigureEightThatKeepsItsGrip() {
+    drive("FigureEight", Meters.of(0.08), Degrees.of(5), Seconds.of(2));
+
+    var quiet = new ArrayList<Double>();
+    for (int cycle = 0; cycle < flagged.size(); cycle++) {
+      for (int i = 0; i < MODULES; i++) {
+        if (slipped.get(cycle)[i]) {
+          continue;
+        }
+        quiet.add(residuals.get(cycle)[i]);
+        assertTrue(!flagged.get(cycle)[i], "module " + i + " flagged at cycle " + cycle);
+      }
+    }
+    quiet.sort(null);
+    System.out.printf(
+        "FigureEight residual without slip over %d samples: p99 %.4f m/s, p99.9 %.4f m/s, max"
+            + " %.4f m/s%n",
+        quiet.size(),
+        quiet.get((int) (quiet.size() * 0.99)),
+        quiet.get((int) (quiet.size() * 0.999)),
+        quiet.getLast());
+  }
+
   private void drive(String pathName, Distance maxTrackError, Angle maxHeadingError, Time margin) {
     drive(load(pathName), pathName, maxTrackError, maxHeadingError, margin);
   }
@@ -151,9 +188,18 @@ class PathFollowingTest {
     double worstCrossTrack = 0;
     double worstHeadingError = 0;
     double deadline = started + trajectory.duration() + margin.in(Seconds);
+    odometry =
+        new PoseEstimator(
+            kinematics, gyroHeading(), modulePositions(), trajectory.start().pose, log);
     while (!follower.isFinished() && now < deadline) {
+      Arrays.fill(slipping, false);
       step(follower, path.forces());
       now += LOOP;
+      odometry.odometryUpdate(gyroHeading(), modulePositions());
+      odometry.log();
+      slipped.add(slipping.clone());
+      flagged.add(backend.getLastValue("/Odometry/ModuleSlipDetected", boolean[].class));
+      residuals.add(backend.getLastValue("/Odometry/ModuleResidual", double[].class));
       worstAlongTrack = Math.max(worstAlongTrack, Math.abs(last("/AlongTrackError")));
       worstCrossTrack = Math.max(worstCrossTrack, Math.abs(last("/CrossTrackError")));
       worstHeadingError = Math.max(worstHeadingError, Math.abs(last("/HeadingError")));
@@ -256,7 +302,27 @@ class PathFollowingTest {
                 DriveConstants.steerMotorRotations(state[i].azimuthRotations()), SUB_STEP, rail);
       }
       state = physics.update(driveVolts, steerVolts, SUB_STEP);
+      for (int i = 0; i < MODULES; i++) {
+        slipping[i] |= state[i].slipping();
+      }
     }
+  }
+
+  // What the Pigeon reports on a flat floor: the model's own heading, widened.
+  private Rotation3d gyroHeading() {
+    return new Rotation3d(physics.truePose().toPose2d().getRotation());
+  }
+
+  private SwerveModulePosition[] modulePositions() {
+    var state = physics.moduleStates();
+    var positions = new SwerveModulePosition[MODULES];
+    for (int i = 0; i < MODULES; i++) {
+      positions[i] =
+          new SwerveModulePosition(
+              state[i].wheelPositionRad() * DriveConstants.WHEEL_RADIUS.in(Meters),
+              state[i].azimuth());
+    }
+    return positions;
   }
 
   private static PlannedPath load(String pathName) {
