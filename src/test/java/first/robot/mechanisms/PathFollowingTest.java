@@ -22,6 +22,7 @@ import first.robot.WheelForces;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SimModuleState;
 import first.robot.sim.SwerveDriveSim;
+import first.robot.sim.SwerveSimConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,7 +51,12 @@ class PathFollowingTest {
 
   private final SwerveDriveKinematics kinematics =
       new SwerveDriveKinematics(DriveConstants.simConfig().moduleLocations());
-  private final SwerveDriveSim physics = new SwerveDriveSim(DriveConstants.simConfig());
+  // A drive base's centre of mass, low enough that a launch or a stop at the current limit moves
+  // too little load to slip a wheel. At the robot's own placeholder it does (see
+  // SwerveDriveSimTest.hardBrakingMovesTheLoadOntoTheFrontWheels), and slip is not what this
+  // class measures.
+  private final SwerveDriveSim physics =
+      new SwerveDriveSim(DriveConstants.simConfig().withChassis(lowCentreOfMass()));
   private final OnboardLoopSim[] driveLoops = new OnboardLoopSim[MODULES];
   private final OnboardLoopSim[] steerLoops = new OnboardLoopSim[MODULES];
 
@@ -259,5 +265,9 @@ class PathFollowingTest {
     return state.wheelVelocityRadPerSec()
         * DriveConstants.WHEEL_RADIUS.in(Meters)
         / DriveConstants.DRIVE_VELOCITY_FACTOR;
+  }
+
+  private static SwerveSimConfig.Chassis lowCentreOfMass() {
+    return DriveConstants.simConfig().chassis().withCentreOfMassHeight(Meters.of(0.10));
   }
 }

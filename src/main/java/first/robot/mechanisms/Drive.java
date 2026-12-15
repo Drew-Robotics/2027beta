@@ -21,6 +21,7 @@ import com.ctre.phoenix6.hardware.Pigeon2;
 import com.ctre.phoenix6.sim.Pigeon2SimState;
 import com.revrobotics.sim.SparkAnalogSensorSim;
 import com.revrobotics.sim.SparkRelativeEncoderSim;
+import first.robot.CollisionModelFile;
 import first.robot.Constants;
 import first.robot.DriveConstants;
 import first.robot.DriveConstants.DriveConfig;
@@ -49,6 +50,7 @@ import org.wpilib.command3.sysid.SysIdRoutine.Direction;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.math.filter.SlewRateLimiter;
 import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation2d;
@@ -59,6 +61,7 @@ import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
 import org.wpilib.simulation.SystemcoreSim;
 import org.wpilib.sysid.SysIdRoutineLog;
+import org.wpilib.system.Filesystem;
 import org.wpilib.system.Timer;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.units.measure.Angle;
@@ -201,7 +204,12 @@ public class Drive implements Mechanism {
     if (RobotBase.isSimulation()) {
       physics =
           new SwerveDriveSim(
-              DriveConstants.simConfig().withBoundary(DriveConstants.fieldBoundary()));
+              DriveConstants.simConfig()
+                  .withField(
+                      CollisionModelFile.read(
+                          Filesystem.getDeployDirectory()
+                              .toPath()
+                              .resolve(FieldConstants.COLLISION_MODEL))));
       physics.resetPose(
           new Pose2d(0, 0, FieldConstants.facingAwayFromDriver(FieldConstants.onRed())));
       gyroSim = gyro.getSimState();
@@ -937,8 +945,15 @@ public class Drive implements Mechanism {
     simDrift = simDrift.plus(DriveConstants.GYRO_SIM_DRIFT.times(Constants.LOOP_PERIOD));
     retry(() -> gyroSim.setRawYaw(simYaw.plus(simDrift)));
     retry(() -> gyroSim.setAngularVelocityZ(RadiansPerSecond.of(physics.trueVelocity().omega)));
+    // WPILib's sign, nose-up negative; the Pigeon's own is unchecked.
+    var attitude = physics.trueAttitude();
+    retry(() -> gyroSim.setPitch(attitude.getMeasureY()));
+    retry(() -> gyroSim.setRoll(attitude.getMeasureX()));
 
     simLog.log("TruePose", physics.truePose(), Pose2d.struct);
+    simLog.log("TruePose3d", physics.truePose3d(), Pose3d.struct);
+    simLog.log("WheelLoads", physics.wheelLoads());
+    simLog.log("ChassisContact", physics.chassisTouchesField());
     simLog.log("ModuleSlip", slipped);
   }
 

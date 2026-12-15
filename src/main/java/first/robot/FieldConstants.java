@@ -26,6 +26,10 @@ public final class FieldConstants {
   public static final Distance FIELD_LENGTH = Meters.of(16.541);
   public static final Distance FIELD_WIDTH = Meters.of(8.0692);
 
+  // Under the deploy directory. Written by tools/field-collision from FIRST's field model; the
+  // 2027 field is unannounced, so this is 2026's.
+  public static final String COLLISION_MODEL = "field/2026-rebuilt-collision.json";
+
   // WPILib's field frame is centred with +X toward the blue wall. Choreo still draws from the blue
   // wall's right corner with +X toward red, which in WPILib's frame is this pose (Field.setOrigin,
   // BLUE_ALLIANCE_WALL_RIGHT_SIDE).

@@ -18,6 +18,7 @@ import static org.wpilib.units.Units.Volts;
 
 import first.robot.Constants;
 import first.robot.DriveConstants;
+import first.robot.FieldConstants;
 import java.util.Arrays;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -217,12 +218,13 @@ class SwerveDriveSimTest {
         "four current-limited modules sagged the pack to " + sim.batteryVoltage());
   }
 
-  // dyn4j defaults to earth gravity along -Y, which on a top-down field drags the robot sideways.
   @Test
   void aRobotLeftAloneStaysExactlyWhereItIs() {
     advance(Seconds.of(1));
 
-    assertEquals(Pose2d.ZERO, sim.truePose());
+    assertPoseNear(Pose2d.ZERO, sim.truePose());
+    assertEquals(0, sim.truePose3d().getZ(), 1e-4, "the robot is not resting on the floor");
+    assertFalse(sim.chassisTouchesField(), "the belly pan or a bumper is on the floor");
   }
 
   // Grip is 2.95 times what the current limit can ask for, and the load on each wheel is static.
@@ -270,10 +272,13 @@ class SwerveDriveSimTest {
   // motors push with, so nothing spins. Each motor sits at its current limit.
   @Test
   void aRobotPinnedOnTheWallStallsAtTheCurrentLimitWithoutSpinningItsWheels() {
-    var boundary = DriveConstants.fieldBoundary();
-    sim = new SwerveDriveSim(config.withBoundary(boundary));
+    double fieldLength = FieldConstants.FIELD_LENGTH.in(Meters);
+    sim =
+        new SwerveDriveSim(
+            config.withField(
+                CollisionModel.walledFloor(fieldLength, FieldConstants.FIELD_WIDTH.in(Meters))));
     state = sim.moduleStates();
-    double contact = (boundary.fieldLength().in(Meters) - boundary.bumperLength().in(Meters)) / 2;
+    double contact = (fieldLength - config.chassis().bumperLength().in(Meters)) / 2;
     sim.resetPose(new Pose2d(contact - 1, 0, Rotation2d.ZERO));
     Arrays.fill(driveVolts, 12.0);
 
@@ -283,6 +288,7 @@ class SwerveDriveSimTest {
     assertEquals(0, sim.trueVelocity().vx, 0.01, "the robot is still moving");
     assertEquals(0, state[0].wheelVelocityRadPerSec(), 0.1, "a pinned wheel is spinning");
     assertFalse(state[0].slipping(), "a pinned wheel is slipping");
+    assertTrue(sim.chassisTouchesField(), "the bumper is not on the wall");
     double stall = config.drive().currentLimit().in(Amps) * config.drive().motor().R;
     assertEquals(stall, state[0].driveAppliedVolts(), stall * 0.05, "not at the current limit");
     assertEquals(10.4, sim.batteryVoltage().in(Volts), 0.3, "the stalled pack");
@@ -299,7 +305,7 @@ class SwerveDriveSimTest {
     sim.resetPose(placed);
     state = sim.moduleStates();
 
-    assertEquals(placed, sim.truePose());
+    assertPoseNear(placed, sim.truePose());
     assertEquals(0, sim.trueVelocity().vx, 1e-12);
     assertEquals(0, state[0].wheelVelocityRadPerSec(), 1e-12);
     assertEquals(travelled, state[0].wheelPositionRad(), 1e-12);
@@ -346,8 +352,14 @@ class SwerveDriveSimTest {
   // The current limit cuts the duty cycle back toward zero and no further, so it does not hold a
   // braking current down: a reversal at speed is shorted windings, and what bounds it is the tyre.
   // The pack is charged nothing for a motor pushing power back into it.
+  // On a centre of mass at the floor, so no wheel unloads;
+  // hardBrakingMovesTheLoadOntoTheFrontWheels covers the other case.
   @Test
   void aHardReversalBrakesPastTheCurrentLimitAndInsideTheTyresGripWithoutSaggingThePack() {
+    sim =
+        new SwerveDriveSim(
+            config.withChassis(config.chassis().withCentreOfMassHeight(Meters.of(0.001))));
+    state = sim.moduleStates();
     Arrays.fill(driveVolts, 12.0);
     advance(Seconds.of(3));
     double rolling = sim.trueVelocity().vx;
@@ -379,6 +391,32 @@ class SwerveDriveSimTest {
     assertTrue(decel <= grip, "braking at " + decel + " is more than the tyres can hold");
     assertTrue(slipped, "shorted windings at top speed did not break the tyres loose");
     assertTrue(railFloor > 10, "a regenerating pack sagged to " + railFloor + " volts");
+  }
+
+  // Braking pushes the load forward onto the front wheels. The back ones, unloaded, lose grip
+  // first, and shorted windings at speed then spin them backwards against the ground.
+  @Test
+  void hardBrakingMovesTheLoadOntoTheFrontWheels() {
+    Arrays.fill(driveVolts, 12.0);
+    advance(Seconds.of(3));
+
+    Arrays.fill(driveVolts, -12.0);
+    advance(Seconds.of(0.05));
+
+    double[] loads = sim.wheelLoads();
+    double front = loads[0] + loads[1];
+    double back = loads[2] + loads[3];
+    assertTrue(front > 2 * back, "braking left the load at front " + front + ", back " + back);
+    assertTrue(state[2].slipping(), "an unloaded back wheel kept its grip under hard braking");
+    assertTrue(sim.trueAttitude().getY() > 0, "the nose did not dip: " + sim.trueAttitude());
+  }
+
+  // The plant's engine keeps its poses in single precision.
+  private static void assertPoseNear(Pose2d expected, Pose2d actual) {
+    assertEquals(expected.getX(), actual.getX(), 1e-5, "x");
+    assertEquals(expected.getY(), actual.getY(), 1e-5, "y");
+    assertEquals(
+        0, expected.getRotation().minus(actual.getRotation()).getRadians(), 1e-5, "heading");
   }
 
   // Seconds until every module is inside tolerance of the setpoint, or the timeout if it never is.
