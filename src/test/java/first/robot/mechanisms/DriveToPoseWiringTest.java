@@ -40,10 +40,8 @@ import org.wpilib.units.Measure;
 class DriveToPoseWiringTest {
   private static final double LOOP = 0.005;
   private static final Pose2d START = new Pose2d(-1, 0, Rotation2d.ZERO);
-  // In the neutral zone, clear of the hubs and bumps. No turn: Phoenix's simulated Pigeon updates
-  // on the wall clock, and this loop runs many times faster than that, so the yaw it reports here
-  // is a fraction of a second stale. DriveToPoseTest turns the robot on a gyro-free plant.
-  private static final Pose2d TARGET = new Pose2d(0.5, 0.5, Rotation2d.ZERO);
+  // In the neutral zone, clear of the hubs and bumps.
+  private static final Pose2d TARGET = new Pose2d(0.5, 0.5, Rotation2d.fromDegrees(90));
   private static final double NEAR_METERS = 0.05;
 
   private static Scheduler scheduler;
