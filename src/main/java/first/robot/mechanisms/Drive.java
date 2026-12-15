@@ -5,6 +5,7 @@
 package first.robot.mechanisms;
 
 import static org.wpilib.units.Units.Degrees;
+import static org.wpilib.units.Units.Kilograms;
 import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.MetersPerSecond;
 import static org.wpilib.units.Units.Radians;
@@ -27,6 +28,7 @@ import first.robot.DriveConstants;
 import first.robot.DriveConstants.DriveConfig;
 import first.robot.DriveConstants.ModuleGains;
 import first.robot.DriveConstants.SwerveModuleConfig;
+import first.robot.DriveToPoseController;
 import first.robot.FieldConstants;
 import first.robot.Hardware;
 import first.robot.HolonomicPathFollower;
@@ -38,6 +40,7 @@ import first.robot.sim.TagSighting;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -58,8 +61,10 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.interpolation.TimeInterpolatableBuffer;
+import org.wpilib.math.kinematics.ChassisAccelerations;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
+import org.wpilib.math.kinematics.SwerveModuleAcceleration;
 import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
 import org.wpilib.simulation.SystemcoreSim;
@@ -89,6 +94,7 @@ public class Drive implements Mechanism {
   private final TelemetryTable moduleLog;
   private final TelemetryTable odometryLog;
   private final TelemetryTable followingLog;
+  private final TelemetryTable driveToPoseLog;
   private final TelemetryTable alignmentLog;
   private final TelemetryTable characterisationLog;
   private final TelemetryTable autoLog;
@@ -105,6 +111,7 @@ public class Drive implements Mechanism {
   private ChassisVelocities desiredVelocities = new ChassisVelocities();
   private ModuleGains gains;
   private boolean pathTimedOut;
+  private boolean driveToPoseTimedOut;
   private String alignmentPath = "";
   private boolean alignmentMirrored;
   private Rotation2d[] alignmentAngles;
@@ -144,6 +151,7 @@ public class Drive implements Mechanism {
     moduleLog = log.getTable("Modules");
     odometryLog = log.getTable("Odometry");
     followingLog = log.getTable("Following");
+    driveToPoseLog = log.getTable("DriveToPose");
     alignmentLog = log.getTable("StartAlignment");
     characterisationLog = log.getTable("Characterisation");
     headingHoldLog = log.getTable("HeadingHold");
@@ -311,22 +319,80 @@ public class Drive implements Mechanism {
     return run(coroutine -> {
           while (true) {
             var heading = pose.get().getRotation();
-            var velocities = follower.nextFieldRelativeVelocities().toRobotRelative(heading);
-            var accelerations = follower.currentAcceleration().toRobotRelative(heading);
-            var states = moduleTargets(velocities);
-            // The two-argument form, always: toWheelAccelerations hardcodes omega = 0 and drops
-            // the centripetal term, which dominates during exactly the manoeuvre this is for.
-            var moduleAccelerations =
-                kinematics.toSwerveModuleAccelerations(accelerations, velocities.omega);
-            for (int i = 0; i < MODULES; i++) {
-              modules[i].setTarget(
-                  states[i], moduleAccelerations[i], follower.currentWheelForce(i));
-            }
+            setClosedLoopTargets(
+                follower.nextFieldRelativeVelocities().toRobotRelative(heading),
+                follower.currentAcceleration().toRobotRelative(heading),
+                (i, acceleration) -> follower.currentWheelForce(i));
             coroutine.yield();
           }
         })
         .whenCanceled(this::stopModules)
         .named("Drive.DrivePlanned");
+  }
+
+  // Robot-relative. The two-argument form, always: toWheelAccelerations hardcodes omega = 0 and
+  // drops the centripetal term, which dominates during exactly the manoeuvres this is for.
+  private void setClosedLoopTargets(
+      ChassisVelocities velocities,
+      ChassisAccelerations accelerations,
+      BiFunction<Integer, SwerveModuleAcceleration, Translation2d> force) {
+    var states = moduleTargets(velocities);
+    var moduleAccelerations =
+        kinematics.toSwerveModuleAccelerations(accelerations, velocities.omega);
+    for (int i = 0; i < MODULES; i++) {
+      modules[i].setTarget(
+          states[i], moduleAccelerations[i], force.apply(i, moduleAccelerations[i]));
+    }
+  }
+
+  // Drives to the pose and ends once it has settled there, or on a timeout, which it reports
+  // through lastDriveToPoseTimedOut() rather than by throwing. Alliance flipping is the caller's.
+  public Command driveToPose(Supplier<Pose2d> target) {
+    return toPose(target, true).named("Drive.DriveToPose");
+  }
+
+  // The same, but holds the pose until cancelled: for a teleop whileTrue.
+  public Command holdPose(Supplier<Pose2d> target) {
+    return toPose(target, false).named("Drive.HoldPose");
+  }
+
+  // Closed loop on the estimator's heading, like drivePlanned, even under a teleop binding: this
+  // is a controller holding a pose, not a driver's stick (ADR 0017).
+  private NeedsNameBuilderStage toPose(Supplier<Pose2d> target, boolean endWhenSettled) {
+    return run(coroutine -> {
+          driveToPoseTimedOut = false;
+          driveToPoseLog.log("TimedOut", false);
+          var controller =
+              new DriveToPoseController(
+                  DriveConstants.DRIVE_TO_POSE, Timer::getTimestamp, driveToPoseLog);
+          boolean done = false;
+          while (!done) {
+            var current = pose.get();
+            var heading = current.getRotation();
+            var output =
+                controller.calculate(
+                    current, getMeasuredVelocities().toFieldRelative(heading), target.get());
+            setClosedLoopTargets(
+                output.velocities().toRobotRelative(heading),
+                output.accelerations().toRobotRelative(heading),
+                (i, acceleration) -> quarterMassForce(acceleration));
+            boolean settled = controller.isSettled();
+            driveToPoseTimedOut = endWhenSettled && !settled && controller.timedOut();
+            done = endWhenSettled && (settled || driveToPoseTimedOut);
+            coroutine.yield();
+          }
+          driveToPoseLog.log("TimedOut", driveToPoseTimedOut);
+          stopModules();
+        })
+        .whenCanceled(this::stopModules);
+  }
+
+  // No planner ran, so there is no wheel force: each wheel is given a quarter of the robot to
+  // accelerate, which is the one-kA-for-every-wheel model a profile assumes.
+  private static Translation2d quarterMassForce(SwerveModuleAcceleration acceleration) {
+    return new Translation2d(
+        acceleration.acceleration * DriveConstants.ROBOT_MASS.in(Kilograms) / MODULES,
+        acceleration.angle);
   }
 
   // Where each module points as the path first moves, robot-relative. The first sample is a
@@ -809,6 +875,10 @@ public class Drive implements Mechanism {
   // cannot otherwise tell a path that finished from one that gave up a metre short.
   public boolean lastPathTimedOut() {
     return pathTimedOut;
+  }
+
+  public boolean lastDriveToPoseTimedOut() {
+    return driveToPoseTimedOut;
   }
 
   public Rotation3d getGyroOrientation() {
