@@ -63,7 +63,10 @@ public final class Vision implements AutoCloseable {
     var cameras = log.getTable("Cameras");
     for (var camera : config.cameras()) {
       var cameraLog = cameras.getTable(camera.name());
-      // One sample per verdict even when it repeats the last, so they line up.
+      // One sample per verdict even when it repeats the last, so they line up. Measurement and
+      // Timestamp are one per verdict that had a pose: all but NoHeadingHistory.
+      cameraLog.keepDuplicates("Measurement");
+      cameraLog.keepDuplicates("Timestamp");
       cameraLog.keepDuplicates("Accepted");
       cameraLog.keepDuplicates("Reason");
       cameraLog.keepDuplicates("StdDevs");

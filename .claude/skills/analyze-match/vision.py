@@ -22,6 +22,7 @@ SIM_VISION = "/Telemetry/Sim/Vision/"
 
 _SEVEN_DOUBLES = struct.Struct("<7d")
 _RESULT = "proto:photonvision.proto.ProtobufPhotonPipelineResult"
+NO_HEADING_HISTORY = "NoHeadingHistory"
 
 
 @dataclass
@@ -101,13 +102,16 @@ class VisionLog:
 
     def measurements(self, camera):
         cam = CAMERAS + camera + "/"
-        # Written together, one sample each per measurement.
-        columns = [self.samples(cam + n) for n in ("Measurement", "Timestamp", "StdDevs")]
-        verdicts = [self.samples(cam + n) for n in ("Accepted", "Reason")]
+        # One sample each per verdict. Measurement and Timestamp are one per verdict that had a
+        # pose, which a NoHeadingHistory rejection does not.
+        verdicts = zip(*(self.samples(cam + n) for n in ("StdDevs", "Accepted", "Reason")))
+        posed = zip(*(self.samples(cam + n) for n in ("Measurement", "Timestamp")))
         start = self.start_nanos / 1e9
         return [
             Measurement(m[0], m[1], t[1] - start, list(s[1]), a[1], r[1])
-            for m, t, s, a, r in zip(*columns, *verdicts)
+            for s, a, r in verdicts
+            if r[1] != NO_HEADING_HISTORY
+            for m, t in [next(posed)]
         ]
 
     # The sim's own record of a frame: visible ids, and hidden id -> the part that hid it.
