@@ -10,7 +10,6 @@ import static org.wpilib.units.Units.DegreesPerSecond;
 import java.util.List;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
-import org.wpilib.math.linalg.VecBuilder;
 
 public final class VisionConstants {
   private VisionConstants() {}
@@ -34,8 +33,8 @@ public final class VisionConstants {
                       -0.10,
                       0.25,
                       new Rotation3d(Degrees.zero(), Degrees.of(-15), Degrees.of(180))))),
-          // x, y, z in metres and heading in radians.
-          VecBuilder.fill(0.2, 0.2, 0.4, 0.5),
+          // 6328's 2026 starting points, not measured on this robot.
+          new StdDevModel(0.01, 0.03),
           DegreesPerSecond.of(360),
           0);
 }

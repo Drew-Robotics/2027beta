@@ -4,6 +4,7 @@
 
 package first.robot.vision;
 
+import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.Seconds;
 
 import first.robot.PoseEstimator;
@@ -35,7 +36,8 @@ public final class Vision implements AutoCloseable {
   private final Optional<VisionSim> sim;
   private final Field layout;
 
-  private record Feed(PhotonCamera camera, PhotonPoseEstimator poses, TelemetryTable log) {}
+  private record Feed(
+      Camera mount, PhotonCamera camera, PhotonPoseEstimator poses, TelemetryTable log) {}
 
   public Vision(
       VisionConfig config,
@@ -61,6 +63,8 @@ public final class Vision implements AutoCloseable {
       cameraLog.keepDuplicates("Accepted");
       cameraLog.keepDuplicates("Reason");
       cameraLog.keepDuplicates("StdDevs");
+      cameraLog.keepDuplicates("AverageTagDistance");
+      cameraLog.keepDuplicates("TagCount");
       // Not only because every frame is a sample: a protobuf entry logged on change shrinks its
       // buffer to the last message and then drops every longer one without a word.
       cameraLog.keepDuplicates("Result");
@@ -71,7 +75,10 @@ public final class Vision implements AutoCloseable {
       var photonCamera = new PhotonCamera(camera.name());
       feeds.add(
           new Feed(
-              photonCamera, new PhotonPoseEstimator(layout, camera.robotToCamera()), cameraLog));
+              camera,
+              photonCamera,
+              new PhotonPoseEstimator(layout, camera.robotToCamera()),
+              cameraLog));
       sim.ifPresent(s -> s.add(camera, photonCamera));
     }
   }
@@ -137,15 +144,32 @@ public final class Vision implements AutoCloseable {
     }
     boolean accepted = reason.isEmpty();
 
+    double distance = averageTagDistance(feed.mount(), estimate);
+    int tagCount = estimate.targetsUsed.size();
+    var stdDevs = config.stdDevModel().stdDevs(distance, tagCount, feed.mount().stdDevFactor());
+
     var log = feed.log();
     log.log("Measurement", estimate.estimatedPose, Pose3d.struct);
     log.log("Timestamp", Seconds.of(capture));
-    log.log("StdDevs", config.multiTagStdDevs().getData());
+    log.log("AverageTagDistance", Meters.of(distance));
+    log.log("TagCount", tagCount);
+    log.log("StdDevs", stdDevs.getData());
     log.log("Accepted", accepted);
     log.log("Reason", reason);
     if (accepted) {
-      estimator.visionUpdate(estimate.estimatedPose, capture, config.multiTagStdDevs());
+      estimator.visionUpdate(estimate.estimatedPose, capture, stdDevs);
     }
+  }
+
+  // From the solved camera pose rather than the true one, which a robot does not have. With no
+  // tag in the layout the distance is infinite, and so is every std dev.
+  private double averageTagDistance(Camera mount, EstimatedRobotPose estimate) {
+    var camera = estimate.estimatedPose.plus(mount.robotToCamera()).getTranslation();
+    return estimate.targetsUsed.stream()
+        .flatMap(target -> layout.getTagPose(target.fiducialId).stream())
+        .mapToDouble(tag -> tag.getTranslation().getDistance(camera))
+        .average()
+        .orElse(Double.POSITIVE_INFINITY);
   }
 
   public void updateSim() {
