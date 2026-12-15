@@ -34,6 +34,8 @@ class SimPackageRuleTest {
           CollisionModel.Cylinder.class,
           CollisionModel.ConvexHull.class,
           SimModuleState.class,
+          TagSighting.class,
+          TagSighting.Hidden.class,
           OnboardLoopSim.class);
 
   @Test

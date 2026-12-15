@@ -6,14 +6,19 @@ package first.robot.vision;
 
 import static org.wpilib.units.Units.Degrees;
 
+import first.robot.sim.TagSighting;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.photonvision.PhotonCamera;
 import org.photonvision.estimation.TargetModel;
 import org.photonvision.simulation.PhotonCameraSim;
 import org.photonvision.simulation.SimCameraProperties;
 import org.photonvision.simulation.VisionTargetSim;
 import org.wpilib.fields.Field;
+import org.wpilib.fields.FieldTag;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.interpolation.TimeInterpolatableBuffer;
@@ -39,7 +44,8 @@ final class VisionSim implements AutoCloseable {
 
   private final List<CameraSim> cameras = new ArrayList<>();
   private final Field layout;
-  private final List<VisionTargetSim> tags;
+  private final Map<Integer, VisionTargetSim> targets = new HashMap<>();
+  private final SightTags sightTags;
   private final long seed;
   private final TelemetryTable log;
   private final TimeInterpolatableBuffer<Pose3d> truePoses =
@@ -47,12 +53,19 @@ final class VisionSim implements AutoCloseable {
 
   private record CameraSim(Camera camera, PhotonCameraSim sim, TelemetryTable log) {}
 
-  VisionSim(Field layout, long seed, TelemetryTable log) {
-    tags =
-        layout.getTags().stream()
-            .map(tag -> new VisionTargetSim(tag.getPose(), TargetModel.kAprilTag36h11, tag.getID()))
-            .toList();
+  @FunctionalInterface
+  interface SightTags {
+    Optional<TagSighting> sight(
+        Pose3d camera, double horizontalFovRadians, double verticalFovRadians, List<FieldTag> tags);
+  }
+
+  VisionSim(Field layout, SightTags sightTags, long seed, TelemetryTable log) {
+    for (var tag : layout.getTags()) {
+      targets.put(
+          tag.getID(), new VisionTargetSim(tag.getPose(), TargetModel.kAprilTag36h11, tag.getID()));
+    }
     this.layout = layout;
+    this.sightTags = sightTags;
     this.seed = seed;
     this.log = log;
   }
@@ -72,6 +85,10 @@ final class VisionSim implements AutoCloseable {
     sim.enableProcessedStream(false);
 
     var cameraLog = log.getTable(camera.name());
+    // One sample per frame in each, so the three line up for a reader.
+    cameraLog.keepDuplicates("VisibleTags");
+    cameraLog.keepDuplicates("HiddenTags");
+    cameraLog.keepDuplicates("HiddenBy");
     cameraLog.log("Resolution", new long[] {WIDTH, HEIGHT});
     cameraLog.log("DiagonalFov", DIAGONAL_FOV.getMeasure().in(Degrees));
     cameras.add(new CameraSim(camera, sim, cameraLog));
@@ -101,13 +118,30 @@ final class VisionSim implements AutoCloseable {
       var result =
           camera
               .sim()
-              .process(latencyMs + (now - entryNanos) / 1e6, cameraAtCapture, visibleTags());
+              .process(
+                  latencyMs + (now - entryNanos) / 1e6,
+                  cameraAtCapture,
+                  visibleTags(camera, cameraAtCapture));
       camera.sim().submitProcessedFrame(result, entryNanos);
     }
   }
 
-  private List<VisionTargetSim> visibleTags() {
-    return tags;
+  private List<VisionTargetSim> visibleTags(CameraSim camera, Pose3d pose) {
+    var prop = camera.sim().prop;
+    var sighting =
+        sightTags
+            .sight(
+                pose,
+                prop.getHorizFOV().getRadians(),
+                prop.getVertFOV().getRadians(),
+                layout.getTags())
+            .orElseThrow();
+    var hidden = sighting.hidden();
+    var log = camera.log();
+    log.log("VisibleTags", sighting.visible().stream().mapToLong(Integer::longValue).toArray());
+    log.log("HiddenTags", hidden.stream().mapToLong(TagSighting.Hidden::id).toArray());
+    log.log("HiddenBy", hidden.stream().map(TagSighting.Hidden::hiddenBy).toArray(String[]::new));
+    return sighting.visible().stream().map(targets::get).toList();
   }
 
   @Override

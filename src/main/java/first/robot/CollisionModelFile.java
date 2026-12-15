@@ -48,7 +48,9 @@ public final class CollisionModelFile {
       throw new IllegalStateException(
           path + " is collision format " + file.version() + ", not " + FORMAT_VERSION);
     }
-    return new CollisionModel(file.shapes().stream().map(shape -> toShape(shape, path)).toList());
+    return new CollisionModel(
+        file.shapes().stream().map(shape -> toShape(shape, path)).toList(),
+        file.shapes().stream().map(Shape::source).toList());
   }
 
   private static CollisionModel.Shape toShape(Shape shape, Path path) {
