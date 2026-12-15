@@ -204,6 +204,11 @@ public final class PoseEstimator {
     return fused.sampleAt(timestamp);
   }
 
+  // Empty from a reset until the next odometry update.
+  public Optional<Rotation2d> headingAt(double timestamp) {
+    return fused.sampleAt(timestamp).map(pose -> pose.getRotation().toRotation2d());
+  }
+
   public Pose3d getOdometryOnlyPose() {
     return odometryOnly.getEstimatedPosition();
   }

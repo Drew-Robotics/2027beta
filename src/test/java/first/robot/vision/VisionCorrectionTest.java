@@ -263,6 +263,34 @@ class VisionCorrectionTest {
     }
   }
 
+  // TagCount and StdDevs are written before Strategy for each measurement.
+  @Test
+  void multiTagFramesKeepTheCoprocessorSolveAndItsStdDevs() {
+    int multiTag = 0;
+    for (var camera : VisionConstants.VISION.cameras()) {
+      var table = "/Vision/Cameras/" + camera.name() + "/";
+      Number tagCount = null;
+      double[] stdDevs = null;
+      for (var action : backend.getActions()) {
+        if (action.path().equals(table + "TagCount") && action.value() instanceof Number n) {
+          tagCount = n;
+        } else if (action.path().equals(table + "StdDevs")
+            && action.value() instanceof double[] d) {
+          stdDevs = d;
+        } else if (action.path().equals(table + "Strategy")
+            && action.value() instanceof LogStringValue strategy
+            && strategy.value().equals("MULTI_TAG_PNP_ON_COPROCESSOR")) {
+          multiTag++;
+          assertTrue(tagCount.intValue() >= 2, camera.name() + " solved " + tagCount + " tags");
+          assertTrue(
+              Double.isFinite(stdDevs[3]),
+              camera.name() + " gave a multi-tag frame no rotation std dev");
+        }
+      }
+    }
+    assertTrue(multiTag > 0, "no multi-tag frame");
+  }
+
   @Test
   void everyFrameReachesTheLogFile() throws IOException {
     var names = new HashMap<Integer, String>();
