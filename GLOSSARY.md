@@ -140,6 +140,14 @@ _Avoid_: arena, field, physics world
 The walls a simulated robot cannot drive through. Not the edge of the **sim world**, which has none: a robot placed outside the walls is still in it.
 _Avoid_: arena, perimeter, world edge
 
+**Field model**:
+The 3D model of the field that FIRST publishes, made to be looked at, with every part, fastener and decal in it.
+_Avoid_: CAD, field mesh
+
+**Collision model**:
+The simplified shapes, drawn from the **field model**, that a simulated robot touches in the **sim world**; the **field boundary** is part of it.
+_Avoid_: physics mesh, hitbox, collider
+
 **Sub-step**:
 One advance of simulated time, through which the controllers, motors and bodies all move together; several make up one robot loop.
 _Avoid_: tick, physics step, iteration
