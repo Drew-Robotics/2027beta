@@ -12,6 +12,7 @@ import static org.wpilib.units.Units.KilogramSquareMeters;
 import static org.wpilib.units.Units.Kilograms;
 import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.MetersPerSecond;
+import static org.wpilib.units.Units.MetersPerSecondPerSecond;
 import static org.wpilib.units.Units.Milliseconds;
 import static org.wpilib.units.Units.NewtonMeters;
 import static org.wpilib.units.Units.Pounds;
@@ -332,6 +333,33 @@ public final class DriveConstants {
   public static final HolonomicPathFollower.Config PATH_FOLLOWER =
       new HolonomicPathFollower.Config(
           5.0, 5.0, 5.0, Meters.of(0.05), Degrees.of(2), Seconds.of(2));
+
+  // Tighter than the path follower's, because this is the command that puts the robot on a
+  // scoring pose rather than near the start of the next path. The limits sit well under
+  // MAX_VELOCITY, which is the nameplate, so the profile plans nothing the chassis cannot do with
+  // a spin on top. The gains are a starting point: nothing has been aligned on a chassis.
+  //
+  // The linear feedforward fades over the last 5 mm, not 6328's 1 to 5 cm. At SIM_GAINS' drive
+  // kP the wheels brake on the acceleration feedforward, and with it faded from 5 cm the robot
+  // coasts 1.5 to 2 cm through the target. Widen it once a chassis has a stiffer velocity loop.
+  public static final DriveToPoseController.Config DRIVE_TO_POSE =
+      new DriveToPoseController.Config(
+          8.0,
+          5.0,
+          MetersPerSecond.of(3.5),
+          MetersPerSecondPerSecond.of(3),
+          RadiansPerSecond.of(6),
+          RadiansPerSecondPerSecond.of(15),
+          Meters.of(0),
+          Meters.of(0.005),
+          Degrees.of(0.5),
+          Degrees.of(3),
+          Meters.of(0.01),
+          Degrees.of(0.5),
+          Seconds.of(0.1),
+          Meters.of(0.3),
+          Degrees.of(15),
+          Seconds.of(1));
 
   public record DriveMotorGains(double kP, double kS, double kV) {}
 
