@@ -18,7 +18,6 @@ import first.robot.FieldConstants;
 import first.robot.HolonomicPathFollower;
 import first.robot.PlannedPath;
 import first.robot.TrajectoryLoader;
-import first.robot.WheelForces;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SimModuleState;
 import first.robot.sim.SwerveDriveSim;
@@ -141,7 +140,7 @@ class PathFollowingTest {
     double started = now;
     var follower =
         new HolonomicPathFollower(
-            trajectory,
+            path,
             () -> physics.truePose().toPose2d(),
             () -> now,
             DriveConstants.PATH_FOLLOWER,
@@ -152,7 +151,7 @@ class PathFollowingTest {
     double worstHeadingError = 0;
     double deadline = started + trajectory.duration() + margin.in(Seconds);
     while (!follower.isFinished() && now < deadline) {
-      step(follower, path.forces());
+      step(follower);
       now += LOOP;
       worstAlongTrack = Math.max(worstAlongTrack, Math.abs(last("/AlongTrackError")));
       worstCrossTrack = Math.max(worstCrossTrack, Math.abs(last("/CrossTrackError")));
@@ -208,12 +207,11 @@ class PathFollowingTest {
 
   // Everything Drive does between a follower and the plant, with the SPARK-side loops modelled at
   // their own rate rather than at the robot's.
-  private void step(HolonomicPathFollower follower, WheelForces forces) {
+  private void step(HolonomicPathFollower follower) {
     var heading = physics.truePose().toPose2d().getRotation();
     var field = follower.nextFieldRelativeVelocities();
     var robotRelative = field.toRobotRelative(heading);
     var accelerations = follower.currentAcceleration().toRobotRelative(heading);
-    double seconds = follower.setpointSeconds();
 
     var targets =
         SwerveDriveKinematics.desaturateWheelVelocities(
@@ -229,7 +227,7 @@ class PathFollowingTest {
     for (int i = 0; i < MODULES; i++) {
       var azimuth = state[i].azimuth();
       var desired = targets[i].optimize(azimuth).cosineScale(azimuth);
-      var force = forces.at(seconds, i);
+      var force = follower.currentWheelForce(i);
       feedforward[i] =
           DriveConstants.driveFeedforwardVolts(
               force.getX() * desired.angle.getCos() + force.getY() * desired.angle.getSin(),
