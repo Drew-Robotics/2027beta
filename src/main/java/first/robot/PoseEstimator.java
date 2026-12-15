@@ -38,9 +38,7 @@ public final class PoseEstimator {
           Double.POSITIVE_INFINITY,
           Double.POSITIVE_INFINITY);
 
-  // PoseEstimator3d's own BUFFER_DURATION, which is private: it drops a measurement captured longer
-  // than this before its newest odometry.
-  private static final double BUFFER_SECONDS = 1.5;
+  private static final double BUFFER_SECONDS = DriveConstants.ESTIMATOR_BUFFER.in(Seconds);
   private static final double LOOP_SECONDS = Constants.LOOP_PERIOD.in(Seconds);
 
   private record Accepted(double timestamp, Pose3d pose, Matrix<N4, N1> stdDevs) {}

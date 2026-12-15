@@ -23,7 +23,7 @@ public record VisionConfig(
     return new VisionConfig(cameras, stdDevModel, maxYawRate, poseLimits, singleTagFrames, seed);
   }
 
-  public VisionConfig withSingleTagFrames(boolean enabled) {
+  VisionConfig withSingleTagFrames(boolean enabled) {
     return new VisionConfig(cameras, stdDevModel, maxYawRate, poseLimits, enabled, simSeed);
   }
 }

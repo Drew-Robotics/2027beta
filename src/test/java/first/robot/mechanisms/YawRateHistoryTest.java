@@ -18,7 +18,7 @@ import org.wpilib.math.interpolation.TimeInterpolatableBuffer;
 
 class YawRateHistoryTest {
   private static final double LOOP = Constants.LOOP_PERIOD.in(Seconds);
-  private static final double HISTORY = DriveConstants.YAW_RATE_HISTORY.in(Seconds);
+  private static final double HISTORY = DriveConstants.ESTIMATOR_BUFFER.in(Seconds);
 
   @Test
   void anEmptyHistoryAnswersNothingRatherThanZero() {

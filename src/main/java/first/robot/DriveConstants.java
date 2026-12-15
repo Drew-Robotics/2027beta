@@ -261,10 +261,10 @@ public final class DriveConstants {
   public static final int SLIP_ONSET_CYCLES = 2;
   public static final int SLIP_HOLD_CYCLES = 1;
 
-  // SwerveDrivePoseEstimator3d keeps its own 1.5 s of odometry and drops anything older, and its
-  // BUFFER_DURATION is private so this cannot be read off it. Shorter here is a second staleness
-  // cutoff carrying a different number from the one the estimator enforces.
-  public static final Time YAW_RATE_HISTORY = Seconds.of(1.5);
+  // PoseEstimator3d keeps 1.5 s of odometry and drops a measurement captured longer ago, and its
+  // BUFFER_DURATION is private so this cannot be read off it. The yaw-rate history and the
+  // replay window both cover exactly this; a shorter one is a second staleness cutoff.
+  public static final Time ESTIMATOR_BUFFER = Seconds.of(1.5);
 
   // A pose estimator tuned against a gyro that never wanders is tuned against a robot that does
   // not exist. Roughly a degree a minute, which is the order a Pigeon2 drifts at.

@@ -113,7 +113,7 @@ public class Drive implements Mechanism {
   private final SysIdRoutine rotationCharacterisation;
   private final Rotation2d[] spinAzimuths = new Rotation2d[MODULES];
   private final TimeInterpolatableBuffer<Double> yawRateHistory =
-      TimeInterpolatableBuffer.createDoubleBuffer(DriveConstants.YAW_RATE_HISTORY.in(Seconds));
+      TimeInterpolatableBuffer.createDoubleBuffer(DriveConstants.ESTIMATOR_BUFFER.in(Seconds));
 
   private ChassisVelocities desiredVelocities = new ChassisVelocities();
   private ModuleGains gains;
