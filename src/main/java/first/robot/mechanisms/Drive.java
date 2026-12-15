@@ -375,7 +375,7 @@ public class Drive implements Mechanism {
             setClosedLoopTargets(
                 output.velocities().toRobotRelative(heading),
                 output.accelerations().toRobotRelative(heading),
-                Drive::quarterMassForce);
+                (i, acceleration) -> quarterMassForce(acceleration));
             boolean settled = controller.isSettled();
             driveToPoseTimedOut = endWhenSettled && !settled && controller.timedOut();
             done = endWhenSettled && (settled || driveToPoseTimedOut);
@@ -389,7 +389,7 @@ public class Drive implements Mechanism {
 
   // No planner ran, so there is no wheel force: each wheel is given a quarter of the robot to
   // accelerate, which is the one-kA-for-every-wheel model a profile assumes.
-  private static Translation2d quarterMassForce(int module, SwerveModuleAcceleration acceleration) {
+  private static Translation2d quarterMassForce(SwerveModuleAcceleration acceleration) {
     return new Translation2d(
         acceleration.acceleration * DriveConstants.ROBOT_MASS.in(Kilograms) / MODULES,
         acceleration.angle);

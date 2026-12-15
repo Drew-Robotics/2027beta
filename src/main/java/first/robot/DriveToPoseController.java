@@ -64,11 +64,11 @@ public final class DriveToPoseController {
   private final TrapezoidProfile.Constraints linearConstraints;
   private final TrapezoidProfile.Constraints thetaConstraints;
   private final DoubleSupplier clockSeconds;
-  private final TelemetryTable log;
+  private final TelemetryTable telemetry;
 
   private boolean started;
   private double startSeconds;
-  private double profileSeconds;
+  private double plannedSeconds;
   private Translation2d setpointTranslation;
   private double setpointLinearVelocity;
   private Rotation2d setpointHeading;
@@ -84,7 +84,7 @@ public final class DriveToPoseController {
   public DriveToPoseController(Config config, DoubleSupplier clockSeconds, TelemetryTable log) {
     this.config = config;
     this.clockSeconds = clockSeconds;
-    this.log = log;
+    telemetry = log;
     linearConstraints =
         new TrapezoidProfile.Constraints(
             config.maxVelocity().in(MetersPerSecond),
@@ -118,7 +118,7 @@ public final class DriveToPoseController {
       startSeconds = clockSeconds.getAsDouble();
       seedTranslation(current, measuredField, direction);
       seedHeading(current, measuredField);
-      profileSeconds =
+      plannedSeconds =
           Math.max(
               TrapezoidProfile.generate(
                       linearConstraints,
@@ -184,7 +184,7 @@ public final class DriveToPoseController {
     double alpha = held ? 0 : theta.acceleration * thetaScale;
 
     updateSettled(distance, headingError);
-    log(target, distance, headingError, linear, linearScale);
+    logSetpoint(target, distance, headingError, linear, linearScale);
 
     var velocity = direction.times(speedAway);
     var acceleration = direction.times(accelerationAway);
@@ -248,27 +248,27 @@ public final class DriveToPoseController {
 
   // How long the profiles planned when the first call seeded them: the longer of the two.
   public double profileSeconds() {
-    return profileSeconds;
+    return plannedSeconds;
   }
 
   public boolean timedOut() {
     return started
         && clockSeconds.getAsDouble() - startSeconds
-            >= profileSeconds + config.timeoutMargin().in(Seconds);
+            >= plannedSeconds + config.timeoutMargin().in(Seconds);
   }
 
-  private void log(
+  private void logSetpoint(
       Pose2d target,
       double distance,
       double headingError,
       TrapezoidProfileSample linear,
       double linearScale) {
-    log.log("Target", target, Pose2d.struct);
-    log.log("SetpointPose", new Pose2d(setpointTranslation, setpointHeading), Pose2d.struct);
-    log.log("DistanceError", Meters.of(distance - linear.position));
-    log.log("HeadingError", Radians.of(headingError));
-    log.log("Distance", Meters.of(linear.position));
-    log.log("Velocity", MetersPerSecond.of(linear.velocity));
-    log.log("FFScale", linearScale);
+    telemetry.log("Target", target, Pose2d.struct);
+    telemetry.log("SetpointPose", new Pose2d(setpointTranslation, setpointHeading), Pose2d.struct);
+    telemetry.log("DistanceError", Meters.of(distance - linear.position));
+    telemetry.log("HeadingError", Radians.of(headingError));
+    telemetry.log("Distance", Meters.of(linear.position));
+    telemetry.log("Velocity", MetersPerSecond.of(linear.velocity));
+    telemetry.log("FFScale", linearScale);
   }
 }
