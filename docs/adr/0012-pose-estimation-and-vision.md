@@ -1,15 +1,23 @@
-# Vision enters through one pose seam
+# Vision enters through one pose seam, and is simulated against the sim world
 
-Vision enters only through `PoseEstimator.visionUpdate(pose, monotonic seconds, stdDevs)` and `Drive.maxAbsYawRate(start, end)`, and the repo holds no vision types, filtering or vision-seeded reset, because every gate teams use needs camera data a pose seam can't carry and the vision class is the part replaced each season (`docs/research/vision-filtering.md`). Standard deviations are mandatory because WPILib's three-argument overload is sticky, and the 1.5 s yaw-rate history fails closed and survives `resetPose`.
+The season's vision code lives in `first.robot.vision`, a field on `Robot` that reads PhotonVision `PhotonCamera`s and calls `PoseEstimator.visionUpdate(pose, monotonic seconds, stdDevs)` and `Drive.maxAbsYawRate(start, end)`, its only way into the estimate. That package is the part rewritten each season; everything else here stays. In simulation it holds one `PhotonCameraSim` per camera and runs PhotonLib's frame loop itself: each frame takes the camera pose from the 3D **true pose** and the camera's robot-to-camera transform, asks `first.robot.sim` for the **visible tags**, and gives PhotonLib only those, because PhotonLib's own sim sees tags through the field. The visibility query is vendor-free, so the sim package rules still hold. Standard deviations are mandatory because WPILib's three-argument overload is sticky, and the 1.5 s yaw-rate history fails closed and survives `resetPose`.
 
 ## Considered Options
 
+- No vision types in the repo, only the pose seam: we did this, and dropped it, because every gate teams use and every PhotonLib estimator strategy needs camera data the seam can't carry (`docs/research/vision-filtering.md`), so nothing could be compared in simulation.
+- `VisionSystemSim.update`: it gives every camera every tag and publishes through `SmartDashboard`.
+- Our own camera model: PhotonLib's sim already models FOV, latency, noise and distortion, and runs the same results path as the robot.
 - The `PoseEstimator` javadoc's ~1 m disagreement gate: one bad reset locks vision out for good, and no surveyed team builds it.
-- A `VisionSource` interface.
 - A vision-seeded pose reset.
 
 ## Consequences
 
-A measurement must arrive in WPILib's field frame (origin at field centre, +X toward the blue alliance wall), the frame WPILib's AprilTag layouts use.
+A measurement must arrive in WPILib's field frame (origin at field centre, +X toward the blue alliance wall), the frame WPILib's AprilTag layouts use. The simulated tags come from the welded 2026 layout, matching the field the **collision model** was made from.
+
+A tag is hidden if any of its four corners is blocked. Rays ignore our own chassis, so a bumper or mechanism in a camera's view is not modelled.
+
+Every camera property is a placeholder for an OV9281-class camera until the real cameras are calibrated.
+
+Vision simulation runs in desktop simulation and in tests, not on the bench Pi.
 
 Teleop's **driver heading** is the gyro plus an offset `PoseEstimator` keeps beside the estimate, never the estimate itself, so a vision update cannot turn the driver's forward; `resetPose` sets that offset as well as the pose.

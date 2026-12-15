@@ -129,7 +129,7 @@ A season's vision code deciding whether to accept one measurement; it lives with
 _Avoid_: filter, rejection
 
 **True pose**:
-Where the simulation says the robot actually is, plotted against the odometry pose to make drift visible.
+Where the simulation says the robot actually is, in three dimensions, plotted against the odometry pose to make drift visible.
 _Avoid_: ground truth, sim pose
 
 **Sim world**:
@@ -147,6 +147,10 @@ _Avoid_: CAD, field mesh
 **Collision model**:
 The simplified shapes, drawn from the **field model**, that a simulated robot touches in the **sim world**; the **field boundary** is part of it.
 _Avoid_: physics mesh, hitbox, collider
+
+**Visible tag**:
+An AprilTag a simulated camera can see: inside its view, facing it, and with no part of the **collision model** between the camera and any of the tag's four corners.
+_Avoid_: unoccluded tag, tag in view
 
 **Sub-step**:
 One advance of simulated time, through which the controllers, motors and bodies all move together; several make up one robot loop.
