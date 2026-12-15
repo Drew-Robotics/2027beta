@@ -11,6 +11,8 @@ import static org.wpilib.units.Units.Nanoseconds;
 import static org.wpilib.units.Units.Seconds;
 
 import first.robot.mechanisms.Drive;
+import first.robot.vision.Vision;
+import first.robot.vision.VisionConstants;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -60,6 +62,9 @@ public class Robot extends OpModeRobot {
   // backend is registered when it is called, and the one this class installs below displaces the
   // framework's.
   private final CommandLog commands;
+
+  // Null where PhotonLib cannot run: the bench Pi.
+  private final Vision vision;
 
   private final TelemetryTable robotLog;
   private final TelemetryTable canLog;
@@ -213,6 +218,20 @@ public class Robot extends OpModeRobot {
             new Pose2d(0, 0, FieldConstants.facingAwayFromDriver(FieldConstants.onRed())),
             TelemetryRegistry.getTable("/Drive"));
 
+    if (Vision.nativesLoad()) {
+      vision =
+          new Vision(
+              VisionConstants.VISION,
+              poseEstimator,
+              drive,
+              TelemetryRegistry.getTable("/Vision"),
+              TelemetryRegistry.getTable("/Sim"));
+    } else {
+      vision = null;
+      new Alert("vision-off", "No PhotonLib native for this platform; vision is off", Level.LOW)
+          .set(true);
+    }
+
     // The safe state of the whole robot is one block a reviewer can read, rather than something
     // they have to know idle() would have defaulted to.
     drive.setDefaultCommand(drive.idle());
@@ -343,6 +362,9 @@ public class Robot extends OpModeRobot {
 
     // Update before commands so they use this loop's module positions.
     poseEstimator.odometryUpdate(drive.getGyroOrientation(), drive.getModulePositions());
+    if (vision != null) {
+      vision.periodic();
+    }
     poseEstimator.log();
 
     // OpModeRobot does not run the Commands v3 scheduler.
@@ -374,6 +396,17 @@ public class Robot extends OpModeRobot {
   @Override
   public void simulationPeriodic() {
     drive.updateSim();
+    if (vision != null) {
+      drive.truePose().ifPresent(vision::updateSim);
+    }
+  }
+
+  @Override
+  public void close() {
+    if (vision != null) {
+      vision.close();
+    }
+    super.close();
   }
 
   /** This function is called exactly once when the DS first connects. */
