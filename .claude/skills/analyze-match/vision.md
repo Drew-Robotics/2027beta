@@ -8,7 +8,7 @@ Under `/Telemetry`:
 
 - `Vision/Cameras/<camera>/`:
   - `Result` is every PhotonLib frame, as `proto:photonvision.proto.ProtobufPhotonPipelineResult`, logged when the robot read it. `TagPoses` (`Pose3d[]`) is the field pose of each tag in that frame's `targets`, one sample per `Result`. `TagCorners` (`Translation2d[]`, pixels) is every target's `detectedCorners`, four per tag in `targets` order.
-  - `Measurement` (`Pose3d`), `Timestamp` (capture, robot clock, s), `StdDevs`, `Accepted` and `Reason` are one sample each per multi-tag estimate the gate judged. `Reason` is empty when accepted, and otherwise one of `CapturedInTheFuture`, `CapturedBeforeReset`, `NoYawRateHistory` or `Spinning`.
+  - `Measurement` (`Pose3d`), `Timestamp` (capture, robot clock, s), `AverageTagDistance` (m, from the solved camera pose to the tags the solve used), `TagCount`, `StdDevs`, `Accepted` and `Reason` are one sample each per multi-tag estimate the gate judged. `StdDevs` is `(x, y, z, rotation)` from `StdDevModel`, so it grows with `AverageTagDistance`² and shrinks with `TagCount`². `Reason` is empty when accepted, and otherwise one of `CapturedInTheFuture`, `CapturedBeforeReset`, `NoYawRateHistory` or `Spinning`.
   - `RobotToCamera` (`Transform3d`), `Intrinsics` (row-major 3×3) and `Distortion` are logged once.
 - `Drive/Vision/{Measurement,Residual,Age,StdDevs}` repeat the accepted measurements as the estimator took them, with no camera name.
 - `Drive/Odometry/EstimatedPose` and `OdometryOnlyPose` are logged every loop.

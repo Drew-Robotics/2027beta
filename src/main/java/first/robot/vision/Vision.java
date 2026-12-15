@@ -16,6 +16,7 @@ import java.util.Optional;
 import org.photonvision.EstimatedRobotPose;
 import org.photonvision.PhotonCamera;
 import org.photonvision.PhotonPoseEstimator;
+import org.photonvision.targeting.MultiTargetPNPResult;
 import org.photonvision.targeting.PhotonPipelineResult;
 import org.photonvision.targeting.PhotonTrackedTarget;
 import org.wpilib.fields.Field;
@@ -100,7 +101,9 @@ public final class Vision implements AutoCloseable {
         feed.log().log("Result", result, PhotonPipelineResult.proto);
         feed.log().log("TagPoses", tagPoses(result.targets), Pose3d.struct);
         feed.log().log("TagCorners", corners(result.targets), Translation2d.struct);
-        feed.poses().estimateCoprocMultiTagPose(result).ifPresent(pose -> gate(feed, pose));
+        feed.poses()
+            .estimateCoprocMultiTagPose(result)
+            .ifPresent(pose -> gate(feed, pose, result.getMultiTagResult().orElseThrow()));
       }
       // PhotonLib publishes these only to NetworkTables, and a log cannot be re-projected without
       // them.
@@ -123,7 +126,7 @@ public final class Vision implements AutoCloseable {
         .toArray(Translation2d[]::new);
   }
 
-  private void gate(Feed feed, EstimatedRobotPose estimate) {
+  private void gate(Feed feed, EstimatedRobotPose estimate, MultiTargetPNPResult solve) {
     double capture = estimate.timestampSeconds;
     double now = Timer.getMonotonicTimestamp();
     String reason;
@@ -144,8 +147,8 @@ public final class Vision implements AutoCloseable {
     }
     boolean accepted = reason.isEmpty();
 
-    double distance = averageTagDistance(feed.mount(), estimate);
-    int tagCount = estimate.targetsUsed.size();
+    double distance = averageTagDistance(feed.mount(), estimate.estimatedPose, solve);
+    int tagCount = solve.fiducialIDsUsed.size();
     var stdDevs = config.stdDevModel().stdDevs(distance, tagCount, feed.mount().stdDevFactor());
 
     var log = feed.log();
@@ -161,12 +164,13 @@ public final class Vision implements AutoCloseable {
     }
   }
 
-  // From the solved camera pose rather than the true one, which a robot does not have. With no
-  // tag in the layout the distance is infinite, and so is every std dev.
-  private double averageTagDistance(Camera mount, EstimatedRobotPose estimate) {
-    var camera = estimate.estimatedPose.plus(mount.robotToCamera()).getTranslation();
-    return estimate.targetsUsed.stream()
-        .flatMap(target -> layout.getTagPose(target.fiducialId).stream())
+  // Over the tags the solve used, since the frame's targets also hold any it dropped, and from the
+  // solved camera pose. With no tag in the layout the distance is infinite, and so is every std
+  // dev.
+  private double averageTagDistance(Camera mount, Pose3d robot, MultiTargetPNPResult solve) {
+    var camera = robot.plus(mount.robotToCamera()).getTranslation();
+    return solve.fiducialIDsUsed.stream()
+        .flatMap(id -> layout.getTagPose(id).stream())
         .mapToDouble(tag -> tag.getTranslation().getDistance(camera))
         .average()
         .orElse(Double.POSITIVE_INFINITY);

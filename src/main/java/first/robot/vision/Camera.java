@@ -6,7 +6,6 @@ package first.robot.vision;
 
 import org.wpilib.math.geometry.Transform3d;
 
-// stdDevFactor scales every std dev this camera's frames are given.
 public record Camera(String name, Transform3d robotToCamera, double stdDevFactor) {
   public Camera(String name, Transform3d robotToCamera) {
     this(name, robotToCamera, 1.0);

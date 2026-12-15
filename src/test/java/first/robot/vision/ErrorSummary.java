@@ -7,7 +7,7 @@ package first.robot.vision;
 import java.util.Arrays;
 import org.wpilib.math.geometry.Pose3d;
 
-// How far an estimate strayed from the true pose over a run, in the units it was handed.
+// How far an estimate strayed from the true pose over a run, in metres.
 record ErrorSummary(int samples, double median, double p95, double max) {
   static ErrorSummary of(double... errors) {
     if (errors.length == 0) {

@@ -10,7 +10,7 @@ import vision  # noqa: E402
 JAVA = HERE.parents[3] / "src" / "main" / "java"
 
 CAMERA_LEAVES = ["Result", "Measurement", "Timestamp", "StdDevs", "Accepted", "Reason"]
-CAMERA_LEAVES += ["RobotToCamera", "Intrinsics"]
+CAMERA_LEAVES += ["AverageTagDistance", "TagCount", "RobotToCamera", "Intrinsics"]
 SIM_LEAVES = ["TruePose", "VisibleTags", "HiddenTags", "HiddenBy", "Resolution", "DiagonalFov"]
 
 

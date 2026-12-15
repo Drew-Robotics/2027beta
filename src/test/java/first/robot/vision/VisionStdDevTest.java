@@ -148,6 +148,7 @@ class VisionStdDevTest {
     run(new ChassisVelocities(), SETTLE);
     segment = Segment.NEAR;
     slipAbout();
+    report();
   }
 
   private static PoseEstimator estimator(TelemetryTable log) {
@@ -272,7 +273,6 @@ class VisionStdDevTest {
 
   @Test
   void scalingDoesNoWorseFarAway() {
-    report();
     var scaledFar = summary(ERRORS.get(Segment.FAR).scaled());
     var fixedFar = summary(ERRORS.get(Segment.FAR).fixed());
     assertTrue(
@@ -326,10 +326,10 @@ class VisionStdDevTest {
                   double scale = f.distance() * f.distance() / Math.pow(f.tagCount(), power);
                   return Arrays.stream(f.axisResidual()).map(r -> r / scale);
                 })
-            .sorted()
             .toArray();
-    double median = ratios[ratios.length / 2];
+    double median = ErrorSummary.of(ratios).median();
     System.out.printf(
-        "  p=%d, %s: %.4f m, sigma %.4f m%n", power, label, median, median / HALF_NORMAL_MEDIAN);
+        "  p=%d, %s, %d frames: %.4f m, sigma %.4f m%n",
+        power, label, ratios.length / 2, median, median / HALF_NORMAL_MEDIAN);
   }
 }
