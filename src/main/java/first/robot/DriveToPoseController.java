@@ -116,7 +116,7 @@ public final class DriveToPoseController {
       direction = lastDirection;
     }
     lastDirection = direction;
-    double headingError = current.getRotation().minus(target.getRotation()).getRadians();
+    final double headingError = current.getRotation().minus(target.getRotation()).getRadians();
 
     if (!started) {
       started = true;
