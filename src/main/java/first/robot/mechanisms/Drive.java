@@ -70,6 +70,7 @@ import org.wpilib.system.Timer;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
+import org.wpilib.units.measure.Time;
 import org.wpilib.units.measure.Voltage;
 import org.wpilib.util.function.BooleanConsumer;
 
@@ -667,7 +668,11 @@ public class Drive implements Mechanism {
           var hold = new HeadingHold();
           while (true) {
             driveHoldingHeading(
-                hold, driverVelocities(driver, FieldConstants.onRed()), driverHeading.get());
+                hold,
+                driverVelocities(driver, FieldConstants.onRed()),
+                driverHeading.get(),
+                getGyroOrientation().toRotation2d(),
+                gyro.getAngularVelocityZWorld().getValue().in(RadiansPerSecond));
             coroutine.yield();
           }
         })
@@ -680,18 +685,18 @@ public class Drive implements Mechanism {
         .named("Drive.DriverControl");
   }
 
-  // One loop of driverControl, open to a test that has no gamepad to hand it.
+  // One loop of driverControl, open to a test that has no gamepad to hand it. The gyro arrives as
+  // arguments because the Phoenix sim publishes on the wall clock, so a test running faster than
+  // real time reads it a varying number of loops late.
   void driveHoldingHeading(
-      HeadingHold hold, ChassisVelocities fieldVelocities, Rotation2d driverHeading) {
-    var yaw = getGyroOrientation().toRotation2d();
+      HeadingHold hold,
+      ChassisVelocities fieldVelocities,
+      Rotation2d driverHeading,
+      Rotation2d yaw,
+      double yawRateRadPerSec) {
     var velocities =
         teleopVelocities(
-            hold,
-            fieldVelocities,
-            yaw,
-            gyro.getAngularVelocityZWorld().getValue().in(RadiansPerSecond),
-            driverHeading,
-            Timer.getTimestamp());
+            hold, fieldVelocities, yaw, yawRateRadPerSec, driverHeading, Timer.getTimestamp());
     setOpenLoopVelocities(velocities);
 
     var target = hold.isActive() ? Rotation2d.fromRadians(hold.target()) : yaw;
@@ -909,6 +914,14 @@ public class Drive implements Mechanism {
     physics.resetPose(pose);
     // Being carried is not rotation the gyro should report.
     lastTrueRotation = pose.getRotation();
+  }
+
+  // Does nothing on a robot. A field-frame force at a robot-relative point, as something hitting
+  // it.
+  public void shoveInSim(double fxNewtons, double fyNewtons, Translation2d at, Time duration) {
+    if (physics != null) {
+      physics.applyExternalForce(fxNewtons, fyNewtons, at.getX(), at.getY(), duration.in(Seconds));
+    }
   }
 
   public void simulationStart() {

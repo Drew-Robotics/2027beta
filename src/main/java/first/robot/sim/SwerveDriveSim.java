@@ -97,6 +97,8 @@ public final class SwerveDriveSim {
   private final Wheel[] wheels = new Wheel[MODULES];
 
   private double batteryVolts = BatterySim.calculateDefaultBatteryLoadedVoltage();
+  private final double[] shove = new double[4];
+  private double shoveSeconds;
   private double appliedRailVolts = batteryVolts;
 
   public SwerveDriveSim(SwerveSimConfig config) {
@@ -164,6 +166,7 @@ public final class SwerveDriveSim {
       touchDown(i);
     }
     pushChassis(dtSeconds);
+    pushExternal(dtSeconds);
     world.step(dtSeconds);
     readBody();
 
@@ -178,6 +181,30 @@ public final class SwerveDriveSim {
       turnModule(i, dtSeconds);
     }
     return moduleStates();
+  }
+
+  // Something hitting the robot: a field-frame force in newtons, at a robot-relative point at the
+  // centre of mass's height, held for the given time. The tyres feel it a sub-step late.
+  public void applyExternalForce(double fx, double fy, double atX, double atY, double seconds) {
+    shove[0] = fx;
+    shove[1] = fy;
+    shove[2] = atX;
+    shove[3] = atY;
+    shoveSeconds = seconds;
+  }
+
+  private void pushExternal(double dt) {
+    if (shoveSeconds <= 0) {
+      return;
+    }
+    shoveSeconds -= dt;
+    world.push(
+        shove[0],
+        shove[1],
+        0,
+        body[0] + rot[0] * shove[2] + rot[1] * shove[3],
+        body[1] + rot[3] * shove[2] + rot[4] * shove[3],
+        body[2] + centreOfMassHeight);
   }
 
   public SimModuleState[] moduleStates() {
