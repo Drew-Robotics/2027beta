@@ -79,10 +79,24 @@ class CameraView(unittest.TestCase):
 
     def test_the_view_is_from_where_the_camera_was_at_capture(self):
         w = self.sim_log()
+        w.pose(SIM_VISION + "front/TruePose", 0.97, CAMERA)
         w.pose(SIM_VISION + "front/TruePose", 1.0, (5.0, 0.0, 0.5) + LEVEL)
         view = self.render(w)
         self.assertAlmostEqual(0.97, view.capture_seconds)
         self.assertEqual(CAMERA, view.camera_pose)
+
+    # As VisionSim does, along the twist between the loops either side of the capture, which for a
+    # quarter turn while moving 1 m forward and 1 m left is a quarter circle.
+    def test_the_capture_pose_is_interpolated_between_loops_like_the_sim(self):
+        w = self.sim_log()
+        eighth = (math.cos(math.pi / 8), 0.0, 0.0, math.sin(math.pi / 8))
+        quarter = (math.cos(math.pi / 4), 0.0, 0.0, math.sin(math.pi / 4))
+        w.pose(SIM_VISION + "front/TruePose", 0.92, CAMERA)
+        w.pose(SIM_VISION + "front/TruePose", 1.02, (1.0, 1.0, 0.5) + quarter)
+        view = self.render(w)
+        half = math.sqrt(0.5)
+        for got, want in zip(view.camera_pose, (half, 1 - half, 0.5) + eighth):
+            self.assertAlmostEqual(want, got)
 
     def test_the_render_agrees_with_the_logged_sighting(self):
         self.assertEqual([], self.render(self.sim_log()).disagreements)

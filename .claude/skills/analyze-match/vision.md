@@ -33,6 +33,7 @@ log = vision.VisionLog.read(path)  # log.cameras, log.is_sim, log.samples(name),
 ```
 
 - Times are **seconds from the log's first record**. `log.start_nanos` converts a robot-clock stamp, such as a result's `capture_timestamp_nanos`.
+- `log.at(name, s)` holds the last sample; `log.pose_at(name, s)` interpolates a pose between samples as `VisionSim` does, so use it for a pose at a capture time.
 - `log.frame(camera, s)` returns the last `Result` at or before `s`, as `(log seconds, photon_result.Result)`. A frame is logged one loop or more after its capture.
 - `log.measurements(camera)` returns each judged measurement, with its `capture_seconds` in log time.
 

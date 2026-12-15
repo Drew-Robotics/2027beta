@@ -146,7 +146,7 @@ def render(log, camera, seconds, out, collision_model, layout=None, width=160):
 
 def camera_pose(log, camera, seconds):
     """The camera's pose: the true one in sim, else the estimate's idea of it."""
-    true = log.at(vision.SIM_VISION + camera + "/TruePose", seconds)
+    true = log.pose_at(vision.SIM_VISION + camera + "/TruePose", seconds)
     if true:
         return true, "true"
     estimate = log.at(vision.ESTIMATED_POSE, seconds)
