@@ -31,7 +31,6 @@ import first.robot.FieldConstants;
 import first.robot.Hardware;
 import first.robot.HolonomicPathFollower;
 import first.robot.PlannedPath;
-import first.robot.WheelForces;
 import first.robot.sim.CameraView;
 import first.robot.sim.OnboardLoopSim;
 import first.robot.sim.SwerveDriveSim;
@@ -290,17 +289,13 @@ public class Drive implements Mechanism {
 
           var follower =
               new HolonomicPathFollower(
-                  path.trajectory(),
-                  pose,
-                  Timer::getTimestamp,
-                  DriveConstants.PATH_FOLLOWER,
-                  followingLog);
+                  path, pose, Timer::getTimestamp, DriveConstants.PATH_FOLLOWER, followingLog);
           autoLog.log("PlannedPath", follower.plannedPath(), Pose2d.struct);
 
-          coroutine.fork(drivePlanned(follower, path.forces()));
-          var result = coroutine.waitUntil(follower::isFinished, follower.timeout());
-          pathTimedOut = result.timedOut();
-          followingLog.log("TimedOut", result.timedOut());
+          coroutine.fork(drivePlanned(follower));
+          coroutine.waitUntil(follower::isFinished);
+          pathTimedOut = follower.timedOut();
+          followingLog.log("TimedOut", pathTimedOut);
         })
         .whenCanceled(this::stopModules)
         .named("Drive.FollowPath[" + pathName + "]");
@@ -309,20 +304,20 @@ public class Drive implements Mechanism {
   // The estimator's heading, not the driver's. A follower whose error is measured against the
   // estimate has to be converted back in that same frame; driverControl stays off it so a driver's
   // forward does not jump when a vision update moves the estimate.
-  private Command drivePlanned(HolonomicPathFollower follower, WheelForces forces) {
+  private Command drivePlanned(HolonomicPathFollower follower) {
     return run(coroutine -> {
           while (true) {
             var heading = pose.get().getRotation();
             var velocities = follower.nextFieldRelativeVelocities().toRobotRelative(heading);
             var accelerations = follower.currentAcceleration().toRobotRelative(heading);
-            double seconds = follower.setpointSeconds();
             var states = moduleTargets(velocities);
             // The two-argument form, always: toWheelAccelerations hardcodes omega = 0 and drops
             // the centripetal term, which dominates during exactly the manoeuvre this is for.
             var moduleAccelerations =
                 kinematics.toSwerveModuleAccelerations(accelerations, velocities.omega);
             for (int i = 0; i < MODULES; i++) {
-              modules[i].setTarget(states[i], moduleAccelerations[i], forces.at(seconds, i));
+              modules[i].setTarget(
+                  states[i], moduleAccelerations[i], follower.currentWheelForce(i));
             }
             coroutine.yield();
           }

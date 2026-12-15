@@ -108,6 +108,10 @@ _Avoid_: boot pose, field-relative heading
 The path follower's pose error rotated into the path's own heading: along-track is ahead of or behind the plan (running late), cross-track is to the side of it (steering and heading problems).
 _Avoid_: x error, y error
 
+**Path clock**:
+The time a path follower samples its **planned path** at: wall time since the path started, less the time spent paused. It stops while the robot is knocked too far off the path, so the setpoint waits for the robot instead of running round a bend without it.
+_Avoid_: path timer, elapsed time
+
 **Planned path**:
 A path as the planner solved it: where the robot goes, and the **wheel force** that gets it there.
 _Avoid_: trajectory (that is the motion alone), auto path
