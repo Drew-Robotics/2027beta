@@ -5,6 +5,8 @@
 package first.robot.vision;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -51,6 +53,9 @@ public final class GtsamBench implements AutoCloseable {
           new Phase(true, 4, 200),
           new Phase(true, 2, 50));
   private static final double PHASE_SECONDS = 60;
+  // The bench has no swap: past this the harness stops itself, well before the OOM killer and the
+  // hardware watchdog get involved.
+  private static final long RSS_LIMIT_MB = 3000;
   private static final long STEP_PERIOD_NANOS = 20_000_000;
   private static final long FRAME_PERIOD_NANOS = 20_000_000;
 
@@ -102,6 +107,9 @@ public final class GtsamBench implements AutoCloseable {
   private final List<BenchCamera> cameras = new ArrayList<>();
   private final List<Thread> workers = new ArrayList<>();
   private volatile boolean running;
+  private boolean stoppedForMemory;
+  private long lastRssNanos;
+  private long peakRssMb;
 
   public static boolean nativesLoad() {
     try {
@@ -133,7 +141,21 @@ public final class GtsamBench implements AutoCloseable {
   }
 
   public void periodic() {
+    if (stoppedForMemory) {
+      return;
+    }
     long now = RobotController.getMonotonicTime();
+    if (now - lastRssNanos >= 1_000_000_000L) {
+      lastRssNanos = now;
+      long rss = rssMb();
+      peakRssMb = Math.max(peakRssMb, rss);
+      if (rss > RSS_LIMIT_MB) {
+        System.out.printf("[GtsamBench] stopping: RSS %d MB in phase %d%n", rss, phaseIndex);
+        stoppedForMemory = true;
+        stopPhase();
+        return;
+      }
+    }
     if (phaseIndex < 0 || (now - phaseStartNanos) / 1e9 > PHASE_SECONDS) {
       if (phaseIndex >= 0) {
         report();
@@ -187,6 +209,7 @@ public final class GtsamBench implements AutoCloseable {
     phaseStartNanos = now;
     lastLoopNanos = 0;
     tagsSubmitted = 0;
+    peakRssMb = 0;
     stepFailures.set(0);
     sightings.clear();
     for (var stats : List.of(stepNanos, frameNanos, loopNanos, submitNanos, errorMetres)) {
@@ -294,18 +317,34 @@ public final class GtsamBench implements AutoCloseable {
   private void report() {
     var phase = PHASES.get(phaseIndex);
     System.out.printf(
-        "[GtsamBench] localizer=%b cameras=%d odometryHz=%.0f tags=%d stepFailures=%d | step ms %s"
+        "[GtsamBench] localizer=%b cameras=%d odometryHz=%.0f tags=%d stepFailures=%d peakRssMb=%d"
+            + " | step ms %s"
             + " | frame sim ms %s | loop ms %s | submit ms %s | error m %s%n",
         phase.localizer(),
         phase.cameras(),
         phase.odometryHz(),
         tagsSubmitted,
         stepFailures.get(),
+        peakRssMb,
         stepNanos.summary(1e6),
         frameNanos.summary(1e6),
         loopNanos.summary(1e6),
         submitNanos.summary(1e6),
         errorMetres.summary(1));
+  }
+
+  // Linux only; elsewhere the guard never trips.
+  private static long rssMb() {
+    try {
+      for (var line : Files.readAllLines(Path.of("/proc/self/status"))) {
+        if (line.startsWith("VmRSS:")) {
+          return Long.parseLong(line.replaceAll("[^0-9]", "")) / 1024;
+        }
+      }
+    } catch (IOException | NumberFormatException e) {
+      return -1;
+    }
+    return -1;
   }
 
   // A circle around field centre, spinning as it goes, so tags enter and leave every camera.
@@ -335,6 +374,10 @@ public final class GtsamBench implements AutoCloseable {
       }
     }
     workers.clear();
+    if (localizer != null) {
+      localizer.close();
+      localizer = null;
+    }
     for (var camera : cameras) {
       camera.sim().close();
       camera.camera().close();
