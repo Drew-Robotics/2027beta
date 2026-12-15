@@ -36,6 +36,7 @@ import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.simulation.SimHooks;
 import org.wpilib.telemetry.MockTelemetryBackend;
 import org.wpilib.telemetry.MockTelemetryBackend.LogProtobufValue;
+import org.wpilib.telemetry.MockTelemetryBackend.LogStringValue;
 import org.wpilib.telemetry.MockTelemetryBackend.LogStructValue;
 import org.wpilib.telemetry.MultiTelemetryBackend;
 import org.wpilib.telemetry.TelemetryRegistry;
@@ -243,6 +244,22 @@ class VisionCorrectionTest {
       var expected = truth.plus(camera.robotToCamera());
       assertEquals(0, cameraPose.getTranslation().getDistance(expected.getTranslation()), 1e-9);
       assertEquals(2, ((long[]) values(simTable + "Resolution", 0).getLast()).length);
+    }
+  }
+
+  // The run never leaves the field, and the back camera ends about 6.5 m from its tags, so the
+  // pose limits reject nothing in it and it accepts the frames it did before them.
+  @Test
+  void noFrameBreaksAPoseLimit() {
+    for (var camera : VisionConstants.VISION.cameras()) {
+      var reasons =
+          values("/Vision/Cameras/" + camera.name() + "/Reason", 0).stream()
+              .map(v -> ((LogStringValue) v).value())
+              .toList();
+      assertFalse(reasons.isEmpty(), camera.name() + " logged no verdict");
+      for (var limit : List.of("OutsideField", "OffTheFloor", "TagsTooFar")) {
+        assertFalse(reasons.contains(limit), camera.name() + " rejected a frame as " + limit);
+      }
     }
   }
 
