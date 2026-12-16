@@ -1,14 +1,13 @@
 {
   "fileName": "photonlib.json",
   "name": "photonlib",
-  "version": "dev-v2027.0.0-alpha-2-106-gaa1e0778",
+  "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
   "uuid": "515fe07e-bfc6-11fa-b3de-0242ac130004",
   "wpilibYear": "2027_alpha7",
   "mavenUrls": [
-    "https://maven.photonvision.org/repository/internal",
-    "https://maven.photonvision.org/repository/snapshots"
+    "https://drew-robotics.github.io/photonvision/maven"
   ],
-  "jsonUrl": "https://maven.photonvision.org/repository/internal/org/photonvision/photonlib-json/1.0/photonlib-json-1.0.json",
+  "jsonUrl": "https://drew-robotics.github.io/photonvision/vendordeps/photonlib.json",
   "requires": [
     {
       "uuid": "19049c8a-7635-4aca-aa7d-1fdde2c10eed",
@@ -27,7 +26,7 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photontargeting-cpp",
-      "version": "dev-v2027.0.0-alpha-2-106-gaa1e0778",
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
       "skipInvalidPlatforms": true,
       "isJar": false,
       "validPlatforms": [
@@ -57,7 +56,7 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photonlib-cpp",
-      "version": "dev-v2027.0.0-alpha-2-106-gaa1e0778",
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
       "libName": "photonlib",
       "headerClassifier": "headers",
       "sharedLibrary": true,
@@ -73,7 +72,7 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photontargeting-cpp",
-      "version": "dev-v2027.0.0-alpha-2-106-gaa1e0778",
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
       "libName": "photontargeting",
       "headerClassifier": "headers",
       "sharedLibrary": true,
@@ -91,12 +90,12 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photonlib-java",
-      "version": "dev-v2027.0.0-alpha-2-106-gaa1e0778"
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27"
     },
     {
       "groupId": "org.photonvision",
       "artifactId": "photontargeting-java",
-      "version": "dev-v2027.0.0-alpha-2-106-gaa1e0778"
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27"
     }
   ]
 }
