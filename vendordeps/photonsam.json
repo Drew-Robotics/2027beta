@@ -1,22 +1,23 @@
 {
   "fileName": "photonsam.json",
   "name": "photonsam",
-  "version": "dev-v2027.0.0-alpha-2-265-g96de3f54",
+  "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
   "uuid": "31b1e2a7-2b30-4731-9015-e3219af97fb8",
   "wpilibYear": "2027_alpha7",
   "mavenUrls": [
-    "file:///Users/drewwilliams/dev/photonvision/build/outputs/maven"
+    "https://drew-robotics.github.io/photonvision/maven"
   ],
-  "jsonUrl": "https://maven.photonvision.org/repository/internal/org/photonvision/photonsam-json/1.0/photonsam-json-1.0.json",
+  "jsonUrl": "https://drew-robotics.github.io/photonvision/vendordeps/photonsam.json",
   "jniDependencies": [
     {
       "groupId": "org.photonvision",
       "artifactId": "photonsam-cpp",
-      "version": "dev-v2027.0.0-alpha-2-265-g96de3f54",
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
       "skipInvalidPlatforms": true,
       "isJar": false,
       "validPlatforms": [
         "windowsx86-64",
+        "windowsarm64",
         "linuxsystemcore",
         "linuxx86-64",
         "osxuniversal"
@@ -25,11 +26,12 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photontargeting-cpp",
-      "version": "dev-v2027.0.0-alpha-2-265-g96de3f54",
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
       "skipInvalidPlatforms": true,
       "isJar": false,
       "validPlatforms": [
         "windowsx86-64",
+        "windowsarm64",
         "linuxsystemcore",
         "linuxx86-64",
         "osxuniversal"
@@ -43,6 +45,7 @@
       "isJar": false,
       "validPlatforms": [
         "windowsx86-64",
+        "windowsarm64",
         "linuxsystemcore",
         "linuxx86-64",
         "osxuniversal"
@@ -53,13 +56,14 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photonsam-cpp",
-      "version": "dev-v2027.0.0-alpha-2-265-g96de3f54",
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
       "libName": "photonsam",
       "headerClassifier": "headers",
       "sharedLibrary": true,
       "skipInvalidPlatforms": true,
       "binaryPlatforms": [
         "windowsx86-64",
+        "windowsarm64",
         "linuxsystemcore",
         "linuxx86-64",
         "osxuniversal"
@@ -68,13 +72,14 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photontargeting-cpp",
-      "version": "dev-v2027.0.0-alpha-2-265-g96de3f54",
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
       "libName": "photontargeting",
       "headerClassifier": "headers",
       "sharedLibrary": true,
       "skipInvalidPlatforms": true,
       "binaryPlatforms": [
         "windowsx86-64",
+        "windowsarm64",
         "linuxsystemcore",
         "linuxx86-64",
         "osxuniversal"
@@ -85,12 +90,12 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photonsam-java",
-      "version": "dev-v2027.0.0-alpha-2-265-g96de3f54"
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27"
     },
     {
       "groupId": "org.photonvision",
       "artifactId": "photontargeting-java",
-      "version": "dev-v2027.0.0-alpha-2-265-g96de3f54"
+      "version": "dev-v2027.0.0-alpha-2-274-g79410b27"
     }
   ]
 }
