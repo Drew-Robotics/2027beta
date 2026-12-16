@@ -4,6 +4,7 @@
 
 package first.robot.mechanisms;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
@@ -35,6 +36,7 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.kinematics.SwerveDriveKinematics;
 import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
@@ -182,6 +184,7 @@ class PathFollowingTest {
         new HolonomicPathFollower(
             path,
             () -> physics.truePose().toPose2d(),
+            this::measuredFieldVelocity,
             () -> now,
             DriveConstants.PATH_FOLLOWER,
             log);
@@ -233,6 +236,10 @@ class PathFollowingTest {
     var held = driveHeld(DriveConstants.PATH_FOLLOWER);
 
     assertTrue(held.paused(), "holding the robot never paused the path");
+    // One pause of 1.17 s. Before the clock ramped back in, the setpoint left a robot at rest
+    // behind it and the same hold took five pauses and 1.77 s.
+    assertEquals(1, held.pauses(), "the robot paused again after it was let go");
+    assertTrue(held.pausedSeconds() < 1.25, "the hold cost " + held.pausedSeconds() + " s paused");
     assertTrue(held.finished(), "a held robot never finished the path");
     assertFalse(held.timedOut(), "a held robot timed out");
     assertTrue(
@@ -253,6 +260,8 @@ class PathFollowingTest {
       boolean finished,
       boolean timedOut,
       boolean paused,
+      int pauses,
+      double pausedSeconds,
       double worstOffPath,
       double worstOffPathAfterResume) {}
 
@@ -273,11 +282,17 @@ class PathFollowingTest {
     double started = now;
     var follower =
         new HolonomicPathFollower(
-            path, () -> physics.truePose().toPose2d(), () -> now, config, log);
+            path,
+            () -> physics.truePose().toPose2d(),
+            this::measuredFieldVelocity,
+            () -> now,
+            config,
+            log);
     var planned = follower.plannedPath();
 
     boolean held = false;
     boolean paused = false;
+    int pauses = 0;
     boolean released = false;
     boolean resumed = false;
     double worstOffPath = 0;
@@ -293,7 +308,10 @@ class PathFollowingTest {
       }
       step(follower);
       now += LOOP;
-      paused |= follower.isPaused();
+      if (follower.isPaused() && !paused) {
+        pauses++;
+      }
+      paused = follower.isPaused();
       resumed |= released && !follower.isPaused();
       double offPath = distanceFrom(planned, physics.truePose().toPose2d().getTranslation());
       worstOffPath = Math.max(worstOffPath, offPath);
@@ -302,7 +320,13 @@ class PathFollowingTest {
       }
     }
     return new HeldRun(
-        follower.isFinished(), follower.timedOut(), paused, worstOffPath, worstOffPathAfterResume);
+        follower.isFinished(),
+        follower.timedOut(),
+        pauses > 0,
+        pauses,
+        last("/PausedSeconds"),
+        worstOffPath,
+        worstOffPathAfterResume);
   }
 
   private void hold() {
@@ -416,6 +440,21 @@ class PathFollowingTest {
         slipping[i] |= state[i].slipping();
       }
     }
+  }
+
+  // What Drive hands the follower: the wheels' own measurement, in the field's frame.
+  private ChassisVelocities measuredFieldVelocity() {
+    var state = physics.moduleStates();
+    var measured = new SwerveModuleVelocity[MODULES];
+    for (int i = 0; i < MODULES; i++) {
+      measured[i] =
+          new SwerveModuleVelocity(
+              state[i].wheelVelocityRadPerSec() * DriveConstants.WHEEL_RADIUS.in(Meters),
+              state[i].azimuth());
+    }
+    return kinematics
+        .toChassisVelocities(measured)
+        .toFieldRelative(physics.truePose().toPose2d().getRotation());
   }
 
   // What the Pigeon reports on a flat floor: the model's own heading, widened.

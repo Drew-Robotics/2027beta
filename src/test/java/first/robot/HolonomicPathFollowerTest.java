@@ -9,8 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.Meters;
+import static org.wpilib.units.Units.MetersPerSecondPerSecond;
 import static org.wpilib.units.Units.Seconds;
 
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +39,8 @@ class HolonomicPathFollowerTest {
   private static final double PAUSE_AFTER = 0.1;
   private static final double RESUME_BELOW = 0.10;
   private static final double PAUSE_CAP = 2.0;
+  // Along a 1 m/s path, half a second from a standstill back to full rate.
+  private static final double RAMP = 2.0;
   private static final HolonomicPathFollower.Config CONFIG =
       new HolonomicPathFollower.Config(
           5.0,
@@ -49,12 +53,14 @@ class HolonomicPathFollowerTest {
               Meters.of(PAUSE_ABOVE),
               Seconds.of(PAUSE_AFTER),
               Meters.of(RESUME_BELOW),
-              Seconds.of(PAUSE_CAP)));
+              Seconds.of(PAUSE_CAP),
+              MetersPerSecondPerSecond.of(RAMP)));
   private static final Translation2d WHEEL_PUSH = new Translation2d(12, -3);
 
   private MockTelemetryBackend backend;
   private TelemetryTable log;
   private Pose2d pose = Pose2d.ZERO;
+  private ChassisVelocities velocity = new ChassisVelocities();
   private double now;
 
   @BeforeEach
@@ -103,7 +109,7 @@ class HolonomicPathFollowerTest {
         new WheelForces(
             new double[] {0, trajectory.duration()}, new Translation2d[][] {push, push});
     return new HolonomicPathFollower(
-        new PlannedPath(trajectory, forces), () -> pose, () -> now, config, log);
+        new PlannedPath(trajectory, forces), () -> pose, () -> velocity, () -> now, config, log);
   }
 
   // Half a metre to the side of a path that has not moved, at every step from zero to the time.
@@ -270,8 +276,10 @@ class HolonomicPathFollowerTest {
 
     now = 0.6;
     pose = new Pose2d(sample.getX(), 0.05, Rotation2d.ZERO);
+    velocity = new ChassisVelocities(SPEED, 0, 0);
     follower.nextFieldRelativeVelocities();
     assertFalse(follower.isPaused(), "still paused within the resume distance");
+    assertEquals(1, follower.clockRate(), TOLERANCE, "a robot already at speed was ramped");
 
     now = 0.7;
     follower.nextFieldRelativeVelocities();
@@ -351,7 +359,8 @@ class HolonomicPathFollowerTest {
                     Meters.of(PAUSE_ABOVE),
                     Seconds.of(PAUSE_AFTER),
                     Meters.of(RESUME_BELOW),
-                    Seconds.of(100))));
+                    Seconds.of(100),
+                    MetersPerSecondPerSecond.of(RAMP))));
     pose = new Pose2d(0, 0.5, Rotation2d.ZERO);
     follower.nextFieldRelativeVelocities();
     now = 0.1;
@@ -398,5 +407,80 @@ class HolonomicPathFollowerTest {
 
     assertEquals(2.5, follower.currentAcceleration().ax, TOLERANCE);
     assertEquals(0.75, follower.currentAcceleration().alpha, TOLERANCE);
+  }
+
+  // Resumed from a standstill, with the robot kept on the setpoint it was last handed. The planned
+  // path is straight at a constant speed, so all of the acceleration is the ramp's own.
+  @Test
+  void afterAResumeTheClockRateRisesToOneAndTheFeedforwardRisesWithIt() {
+    var follower = pausedAt(0.1);
+    pose = new Pose2d(follower.setpointSeconds() * SPEED, 0, Rotation2d.ZERO);
+    var rates = new ArrayList<Double>();
+    double fullRateAt = Double.NaN;
+    for (double resumed = 0; resumed < 1.0; resumed += 0.02) {
+      now += 0.02;
+      var velocities = follower.nextFieldRelativeVelocities();
+      assertFalse(follower.isPaused());
+      double rate = follower.clockRate();
+      double correction = CONFIG.xKp() * (follower.setpointSeconds() * SPEED - pose.getX());
+      assertEquals(rate * SPEED, velocities.vx - correction, TOLERANCE, "feedforward at " + now);
+      if (rate < 1) {
+        assertEquals(RAMP, follower.currentAcceleration().ax, TOLERANCE);
+        assertEquals(Translation2d.ZERO, follower.currentWheelForce(0));
+      } else {
+        assertEquals(0, follower.currentAcceleration().ax, TOLERANCE);
+        assertEquals(WHEEL_PUSH, follower.currentWheelForce(0));
+        if (Double.isNaN(fullRateAt)) {
+          fullRateAt = resumed;
+        }
+      }
+      rates.add(rate);
+      pose = new Pose2d(follower.setpointSeconds() * SPEED, 0, Rotation2d.ZERO);
+    }
+
+    assertEquals(0, rates.getFirst(), TOLERANCE, "a robot at a standstill resumed above rate 0");
+    for (int i = 1; i < rates.size(); i++) {
+      assertTrue(rates.get(i) >= rates.get(i - 1), "the rate fell at step " + i);
+      if (rates.get(i - 1) == 1) {
+        assertEquals(1, rates.get(i), "the rate left 1 at step " + i);
+      }
+    }
+    assertEquals(0.5, fullRateAt, 0.03, "1 m/s at 2 m/s^2 is half a second of ramp");
+  }
+
+  @Test
+  void aRobotResumingAtHalfThePathsSpeedResumesAtHalfRate() {
+    var follower = pausedAt(0.1);
+    now += 0.05;
+    pose = new Pose2d(follower.setpointSeconds() * SPEED, 0, Rotation2d.ZERO);
+    velocity = new ChassisVelocities(0.5 * SPEED, 0.4, 0);
+
+    follower.nextFieldRelativeVelocities();
+
+    assertFalse(follower.isPaused());
+    assertEquals(0.5, follower.clockRate(), TOLERANCE);
+  }
+
+  @Test
+  void aResumeOntoANearlyStoppedSampleGoesStraightToFullRate() {
+    var standing =
+        new HolonomicTrajectory(
+            List.of(
+                new HolonomicSample(
+                    0, Pose2d.ZERO, new ChassisVelocities(), new ChassisAccelerations()),
+                new HolonomicSample(
+                    2, Pose2d.ZERO, new ChassisVelocities(), new ChassisAccelerations())));
+    var follower = follower(standing);
+    pose = new Pose2d(0, 0.5, Rotation2d.ZERO);
+    for (now = 0; now <= 0.2; now += 0.05) {
+      follower.nextFieldRelativeVelocities();
+    }
+    assertTrue(follower.isPaused());
+
+    pose = Pose2d.ZERO;
+    follower.nextFieldRelativeVelocities();
+
+    assertFalse(follower.isPaused());
+    assertEquals(1, follower.clockRate(), TOLERANCE);
   }
 }

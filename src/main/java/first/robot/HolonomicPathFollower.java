@@ -6,6 +6,7 @@ package first.robot;
 
 import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.MetersPerSecond;
+import static org.wpilib.units.Units.MetersPerSecondPerSecond;
 import static org.wpilib.units.Units.Radians;
 import static org.wpilib.units.Units.Seconds;
 
@@ -21,6 +22,7 @@ import org.wpilib.math.trajectory.HolonomicTrajectory;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.Distance;
+import org.wpilib.units.measure.LinearAcceleration;
 import org.wpilib.units.measure.Time;
 
 public final class HolonomicPathFollower implements PathFollower {
@@ -38,27 +40,41 @@ public final class HolonomicPathFollower implements PathFollower {
     }
   }
 
-  // A pause that adds up to maxPaused ends the path.
-  public record Pause(Distance pauseAbove, Time pauseAfter, Distance resumeBelow, Time maxPaused) {
+  // A pause that adds up to maxPaused ends the path. On a resume the path clock's rate climbs back
+  // to 1 at whatever rate asks the robot for resumeAcceleration along the path.
+  public record Pause(
+      Distance pauseAbove,
+      Time pauseAfter,
+      Distance resumeBelow,
+      Time maxPaused,
+      LinearAcceleration resumeAcceleration) {
     public static final Pause NEVER =
         new Pause(
             Meters.of(Double.POSITIVE_INFINITY),
             Seconds.of(0),
             Meters.of(Double.POSITIVE_INFINITY),
-            Seconds.of(Double.POSITIVE_INFINITY));
+            Seconds.of(Double.POSITIVE_INFINITY),
+            MetersPerSecondPerSecond.of(Double.POSITIVE_INFINITY));
   }
 
   private static final Translation2d NO_FORCE = Translation2d.ZERO;
+  // Metres per second. Below this a sample's speed says nothing about how far behind it a robot
+  // is, and the ramp would last no longer than a loop anyway.
+  private static final double STOPPED = 0.05;
 
   private final HolonomicTrajectory trajectory;
   private final WheelForces forces;
   private final Supplier<Pose2d> pose;
+  private final Supplier<ChassisVelocities> fieldVelocity;
   private final DoubleSupplier clockSeconds;
   private final Config config;
   private final TelemetryTable followingLog;
-  private final double startSeconds;
 
   private HolonomicSample setpoint;
+  private double pathSecondsThen;
+  private double then;
+  private double rate = 1;
+  private double rateSlope;
   private boolean paused;
   private double pausedSince;
   private double pausedBefore;
@@ -67,16 +83,18 @@ public final class HolonomicPathFollower implements PathFollower {
   public HolonomicPathFollower(
       PlannedPath path,
       Supplier<Pose2d> pose,
+      Supplier<ChassisVelocities> fieldVelocity,
       DoubleSupplier clockSeconds,
       Config config,
       TelemetryTable followingLog) {
     this.trajectory = path.trajectory();
     this.forces = path.forces();
     this.pose = pose;
+    this.fieldVelocity = fieldVelocity;
     this.clockSeconds = clockSeconds;
     this.config = config;
     this.followingLog = followingLog;
-    startSeconds = clockSeconds.getAsDouble();
+    then = clockSeconds.getAsDouble();
     setpoint = trajectory.start();
   }
 
@@ -84,9 +102,9 @@ public final class HolonomicPathFollower implements PathFollower {
     return pausedBefore + (paused ? now - pausedSince : 0);
   }
 
-  // Wall time since the start less the time spent paused.
+  // Stopped while paused, and run at the clock rate otherwise.
   private double pathSeconds(double now) {
-    return now - startSeconds - pausedSeconds(now);
+    return pathSecondsThen + (paused ? 0 : rate * (now - then));
   }
 
   @Override
@@ -94,8 +112,11 @@ public final class HolonomicPathFollower implements PathFollower {
     double now = clockSeconds.getAsDouble();
     var current = pose.get();
     if (!paused) {
-      setpoint = trajectory.sampleAt(pathSeconds(now));
+      advanceClock(now - then);
+      setpoint = trajectory.sampleAt(pathSecondsThen);
+      updateRateSlope();
     }
+    then = now;
     var error = setpoint.pose.getTranslation().minus(current.getTranslation());
     var headingError = setpoint.pose.getRotation().minus(current.getRotation());
     updatePause(now, error.getNorm());
@@ -109,7 +130,35 @@ public final class HolonomicPathFollower implements PathFollower {
     if (paused) {
       return clampTranslation(correction);
     }
-    return correction.plus(setpoint.velocity);
+    return correction.plus(setpoint.velocity.times(rate));
+  }
+
+  private void advanceClock(double dt) {
+    if (rate < 1 && dt > 0) {
+      rate = Math.min(1, rate + rateSlope * dt);
+    }
+    pathSecondsThen += rate * dt;
+  }
+
+  // From the robot's own progress along the path, so a robot already back up to speed is not held
+  // back to match one at a standstill.
+  private void startRamp() {
+    var robot = fieldVelocity.get();
+    var sample = setpoint.velocity;
+    double speedSquared = sample.vx * sample.vx + sample.vy * sample.vy;
+    rate = Math.clamp((robot.vx * sample.vx + robot.vy * sample.vy) / speedSquared, 0, 1);
+    updateRateSlope();
+  }
+
+  // Whatever puts resumeAcceleration on the sample's speed: a slow sample is caught up with
+  // quickly and a fast one gradually.
+  private void updateRateSlope() {
+    double speed = Math.hypot(setpoint.velocity.vx, setpoint.velocity.vy);
+    if (speed < STOPPED) {
+      rate = 1;
+    }
+    rateSlope =
+        rate < 1 ? config.pause().resumeAcceleration().in(MetersPerSecondPerSecond) / speed : 0;
   }
 
   private void updatePause(double now, double trackingError) {
@@ -118,6 +167,7 @@ public final class HolonomicPathFollower implements PathFollower {
       if (trackingError < pause.resumeBelow().in(Meters)) {
         pausedBefore += now - pausedSince;
         paused = false;
+        startRamp();
       }
       return;
     }
@@ -149,15 +199,29 @@ public final class HolonomicPathFollower implements PathFollower {
     return paused;
   }
 
-  // Read after nextFieldRelativeVelocities() in the same iteration. The planned acceleration and
-  // wheel forces describe a manoeuvre a paused robot is not making, so a pause hands on neither.
-  public ChassisAccelerations currentAcceleration() {
-    return paused ? new ChassisAccelerations() : setpoint.acceleration;
+  // Path seconds per wall second: 1 except while ramping back in after a pause.
+  public double clockRate() {
+    return rate;
   }
 
-  // Read after nextFieldRelativeVelocities() in the same iteration.
+  // Read after nextFieldRelativeVelocities() in the same iteration. The planned acceleration and
+  // wheel forces describe a manoeuvre a paused robot is not making, so a pause hands on neither.
+  // A ramp hands on the sample's motion re-timed by the rate.
+  public ChassisAccelerations currentAcceleration() {
+    if (paused) {
+      return new ChassisAccelerations();
+    }
+    var velocity = setpoint.velocity;
+    return setpoint
+        .acceleration
+        .times(rate * rate)
+        .plus(new ChassisAccelerations(velocity.vx, velocity.vy, velocity.omega).times(rateSlope));
+  }
+
+  // Read after nextFieldRelativeVelocities() in the same iteration. None while ramping either: its
+  // centripetal part goes with the square of the rate and the rest does not.
   public Translation2d currentWheelForce(int module) {
-    return paused ? NO_FORCE : forces.at(setpoint.time, module);
+    return paused || rate < 1 ? NO_FORCE : forces.at(setpoint.time, module);
   }
 
   // Read after nextFieldRelativeVelocities() in the same iteration.
@@ -207,5 +271,6 @@ public final class HolonomicPathFollower implements PathFollower {
     followingLog.log("Paused", paused);
     followingLog.log("PathSeconds", Seconds.of(pathSeconds(now)));
     followingLog.log("PausedSeconds", Seconds.of(pausedSeconds(now)));
+    followingLog.log("ClockRate", rate);
   }
 }
