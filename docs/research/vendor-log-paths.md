@@ -40,6 +40,17 @@ whether REVLib writes anything at all.
 Both `linuxsystemcore` natives ship an unstripped `.symtab`, so every claim below
 names a real C++ symbol rather than a guessed offset. **[source]**
 
+
+> **2026-12-16, REVLib `2027.0.0-alpha-9`.** §0.3 and §8.4–§8.5 describe alpha-7 and no longer
+> hold at the pinned version. On the bench Pi (bench run 49688238731, empty CAN bus) alpha-9
+> writes `/home/systemcore/logs/REV_TBD_<hex>.revlog`, inside the directory, and the robot
+> program ran without the `c_REVLib_FlushErrors` segfault; REVLib's warnings now reach the
+> journal. The file held only its 94-byte header (`REVLOG`, `REVLib 2027.0.0-alpha-9`,
+> `CAN_S0`), since nothing was on the bus. **[executed]** Whether it records SPARK status
+> frames, and when the `TBD` name is replaced, is **[unverified]** until a run with SPARKs and
+> a Driver Station attached. Main ran alpha-7 the same evening and crashed three times in seven
+> minutes with the §8.5 stack. **[executed]**
+
 ---
 
 ## 0. Bottom line

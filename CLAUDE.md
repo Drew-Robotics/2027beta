@@ -83,14 +83,15 @@ a duplicate `(group, id, level)` throws.
 
 GradleRIO refuses to configure if a vendordep's `wpilibYear` is not the exact
 year string it expects. GradleRIO alpha-8 still expects `2027_alpha7`, even
-though the WPILib build is alpha-8 and allwpilib's own JSONs now say
-`2027_beta1`.
+though the WPILib build is alpha-8 and allwpilib's own JSONs have moved to the
+beta `wpilibVersion` scheme.
 
-Do not re-import `CommandsV3.json` from allwpilib main: upstream says
-`2027_beta1`, and the build fails on the year.
+Do not re-import `CommandsV3.json` from allwpilib main: upstream now declares
+the beta scheme's `wpilibVersion` (`2027.1-1`) instead of `wpilibYear`, and this
+GradleRIO fails on it.
 
 The WPILib vendordep marketplace now carries a `2027_alpha7` set, and both
-`REVLib.json` and `Phoenix6-26.70.0-alpha-2.json` are that set's files
+`REVLib.json` (alpha-9) and `Phoenix6-26.70.0-alpha-2.json` are that set's files
 unedited — they declare `wpilibYear: 2027_alpha7` themselves, so re-importing
 either is safe:
 <https://github.com/wpilibsuite/vendor-json-repo/tree/main/2027_alpha7>

@@ -50,7 +50,7 @@ A match is 30,000 loops. Split the run into about 200 time buckets and keep min,
 - In simulation and tests: `logs/` in the working directory. `./gradlew commandLog` writes a scripted match there.
 - The gated workflow uploads a failing run's `.wpilog` as an artifact, and the bench workflow uploads `sim-hitl`'s.
 - Robot logs are mirrored to an R2 bucket once the log watcher runs; `docs/log-bucket.md` has the endpoint and the read token's location.
-- A Phoenix hoot sits one level down, `<dir>/<timestamp>/<name>.hoot`. Phoenix probes `/u` once at startup, so a stick inserted mid-run takes the WPILOG and leaves the hoot behind. REVLib writes `/home/systemcore/logsREV_*.revlog` beside the directory, and every one measured was empty. Neither is readable here.
+- A Phoenix hoot sits one level down, `<dir>/<timestamp>/<name>.hoot`. Phoenix probes `/u` once at startup, so a stick inserted mid-run takes the WPILOG and leaves the hoot behind. REVLib (alpha-9 on) writes `<dir>/REV_*.revlog` beside the WPILOG; alpha-7 wrote empty `/home/systemcore/logsREV_*.revlog` files beside the directory instead. `datalog.py` reads neither; AdvantageScope opens a revlog, and `@rev-robotics/revlog-converter` turns one into a WPILOG.
 
 **Copy logs off promptly; the robot deletes them.** At startup `DataLogManager` deletes every `WPILIB_TBD_*.wpilog`, and below 200 MB free it deletes non-match logs oldest first until 200 MB is free or 10 files remain. Match logs are kept.
 
