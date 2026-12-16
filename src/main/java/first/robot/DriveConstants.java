@@ -41,6 +41,7 @@ import org.wpilib.units.measure.AngularAcceleration;
 import org.wpilib.units.measure.AngularVelocity;
 import org.wpilib.units.measure.Current;
 import org.wpilib.units.measure.Distance;
+import org.wpilib.units.measure.LinearAcceleration;
 import org.wpilib.units.measure.LinearVelocity;
 import org.wpilib.units.measure.Mass;
 import org.wpilib.units.measure.MomentOfInertia;
@@ -203,6 +204,17 @@ public final class DriveConstants {
       MetersPerSecond.of(
           DCMotor.getNeoVortex(1).freeSpeed / DRIVE_REDUCTION * WHEEL_RADIUS.in(Meters));
 
+  // What the planner assumed: four drive motors at the current limit through the reduction, on
+  // the robot's mass, which is 2027beta.chor's tmax. The tyre's grip would allow twice this.
+  public static final LinearAcceleration MAX_ACCELERATION =
+      MetersPerSecondPerSecond.of(
+          4
+              * DCMotor.getNeoVortex(1).Kt
+              * DRIVE_CURRENT_LIMIT.in(Amps)
+              * DRIVE_REDUCTION
+              / WHEEL_RADIUS.in(Meters)
+              / ROBOT_MASS.in(Kilograms));
+
   // Half the diagonal between opposite modules: the radius the corner wheels travel on in a spin.
   public static final Distance DRIVE_RADIUS =
       Meters.of(Math.hypot(TRACK_WIDTH.in(Meters), WHEELBASE.in(Meters)) / 2);
@@ -356,7 +368,8 @@ public final class DriveConstants {
   // Metres per second of correction per metre of error, and radians per second per radian. No path
   // has been driven on a chassis; the gains are a starting point that a bring-up replaces, and the
   // margin is the worst settling time the simulated paths take past their own duration, rounded up.
-  // The pause is ADR 0011's.
+  // The pause is ADR 0011's; its ramp takes half the drive's acceleration and leaves the rest for
+  // whatever the path itself plans at that point.
   public static final HolonomicPathFollower.Config PATH_FOLLOWER =
       new HolonomicPathFollower.Config(
           5.0,
@@ -366,7 +379,11 @@ public final class DriveConstants {
           Degrees.of(2),
           Seconds.of(2),
           new HolonomicPathFollower.Pause(
-              Meters.of(0.25), Seconds.of(0.1), Meters.of(0.10), Seconds.of(3)));
+              Meters.of(0.25),
+              Seconds.of(0.1),
+              Meters.of(0.10),
+              Seconds.of(2),
+              MAX_ACCELERATION.times(0.5)));
 
   // The limits sit well under MAX_VELOCITY, which is the nameplate, so the profile plans nothing
   // the chassis cannot do with a spin on top. The gains are a starting point: nothing has been

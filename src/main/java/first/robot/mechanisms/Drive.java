@@ -311,7 +311,12 @@ public class Drive implements Mechanism {
 
           var follower =
               new HolonomicPathFollower(
-                  path, pose, Timer::getTimestamp, DriveConstants.PATH_FOLLOWER, followingLog);
+                  path,
+                  pose,
+                  () -> getMeasuredVelocities().toFieldRelative(pose.get().getRotation()),
+                  Timer::getTimestamp,
+                  DriveConstants.PATH_FOLLOWER,
+                  followingLog);
           autoLog.log("PlannedPath", follower.plannedPath(), Pose2d.struct);
 
           coroutine.fork(drivePlanned(follower));

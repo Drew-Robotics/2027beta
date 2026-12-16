@@ -113,7 +113,7 @@ The path follower's pose error rotated into the path's own heading: along-track 
 _Avoid_: x error, y error
 
 **Path clock**:
-The time a path follower samples its **planned path** at: wall time since the path started, less the time spent paused. It stops while the robot is knocked too far off the path, so the setpoint waits for the robot instead of running round a bend without it.
+The time a path follower samples its **planned path** at. It runs at the wall clock's rate, stops while the robot is knocked too far off the path, so the setpoint waits for the robot instead of running round a bend without it, and after a pause ramps its rate back up from the robot's own progress, so the setpoint's speed is one the robot can reach. It is not wall time less paused time: a ramp also falls behind.
 _Avoid_: path timer, elapsed time
 
 **Planned path**:
