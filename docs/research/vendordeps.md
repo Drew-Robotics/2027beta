@@ -12,7 +12,7 @@
 - **[?] Unknown** — no primary source answers it.
 
 Every **[V]** here was read from REVLib `2027.0.0-alpha-6` and Phoenix 6 `26.50.0-alpha-1`. The
-repo now pins REVLib `2027.0.0-alpha-7` and Phoenix 6 `26.70.0-alpha-2`
+repo now pins REVLib `2027.0.0-alpha-9` and Phoenix 6 `26.70.0-alpha-2`
 (`vendordeps/REVLib.json`, `vendordeps/Phoenix6-26.70.0-alpha-2.json`), and none of it has been
 re-read there, so treat every tag below as **unverified at the pinned versions**. The repo's own
 code confirms only what it compiles against or exercises (`Hardware.configureSpark` handles both the
