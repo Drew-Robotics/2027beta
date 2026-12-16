@@ -71,8 +71,8 @@ public final class HolonomicPathFollower implements PathFollower {
   private final TelemetryTable followingLog;
 
   private HolonomicSample setpoint;
-  private double pathSecondsThen;
-  private double then;
+  private double pathSecondsAtLastLoop;
+  private double lastLoopSeconds;
   private double rate = 1;
   private double rateSlope;
   private boolean paused;
@@ -94,7 +94,7 @@ public final class HolonomicPathFollower implements PathFollower {
     this.clockSeconds = clockSeconds;
     this.config = config;
     this.followingLog = followingLog;
-    then = clockSeconds.getAsDouble();
+    lastLoopSeconds = clockSeconds.getAsDouble();
     setpoint = trajectory.start();
   }
 
@@ -104,7 +104,7 @@ public final class HolonomicPathFollower implements PathFollower {
 
   // Stopped while paused, and run at the clock rate otherwise.
   private double pathSeconds(double now) {
-    return pathSecondsThen + (paused ? 0 : rate * (now - then));
+    return pathSecondsAtLastLoop + (paused ? 0 : rate * (now - lastLoopSeconds));
   }
 
   @Override
@@ -112,11 +112,11 @@ public final class HolonomicPathFollower implements PathFollower {
     double now = clockSeconds.getAsDouble();
     var current = pose.get();
     if (!paused) {
-      advanceClock(now - then);
-      setpoint = trajectory.sampleAt(pathSecondsThen);
+      advanceClock(now - lastLoopSeconds);
+      setpoint = trajectory.sampleAt(pathSecondsAtLastLoop);
       updateRateSlope();
     }
-    then = now;
+    lastLoopSeconds = now;
     var error = setpoint.pose.getTranslation().minus(current.getTranslation());
     var headingError = setpoint.pose.getRotation().minus(current.getRotation());
     updatePause(now, error.getNorm());
@@ -137,28 +137,36 @@ public final class HolonomicPathFollower implements PathFollower {
     if (rate < 1 && dt > 0) {
       rate = Math.min(1, rate + rateSlope * dt);
     }
-    pathSecondsThen += rate * dt;
+    pathSecondsAtLastLoop += rate * dt;
   }
 
   // From the robot's own progress along the path, so a robot already back up to speed is not held
   // back to match one at a standstill.
   private void startRamp() {
-    var robot = fieldVelocity.get();
-    var sample = setpoint.velocity;
-    double speedSquared = sample.vx * sample.vx + sample.vy * sample.vy;
-    rate = Math.clamp((robot.vx * sample.vx + robot.vy * sample.vy) / speedSquared, 0, 1);
+    double speed = sampleSpeed();
+    if (speed < STOPPED) {
+      rate = 1;
+    } else {
+      var robot = fieldVelocity.get();
+      var sample = setpoint.velocity;
+      double along = (robot.vx * sample.vx + robot.vy * sample.vy) / speed;
+      rate = Math.clamp(along / speed, 0, 1);
+    }
     updateRateSlope();
   }
 
-  // Whatever puts resumeAcceleration on the sample's speed: a slow sample is caught up with
-  // quickly and a fast one gradually.
+  // A sample that slows to a stop mid-ramp ends the ramp: the rate's slope would be unbounded.
   private void updateRateSlope() {
-    double speed = Math.hypot(setpoint.velocity.vx, setpoint.velocity.vy);
+    double speed = sampleSpeed();
     if (speed < STOPPED) {
       rate = 1;
     }
     rateSlope =
         rate < 1 ? config.pause().resumeAcceleration().in(MetersPerSecondPerSecond) / speed : 0;
+  }
+
+  private double sampleSpeed() {
+    return Math.hypot(setpoint.velocity.vx, setpoint.velocity.vy);
   }
 
   private void updatePause(double now, double trackingError) {

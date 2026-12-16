@@ -235,9 +235,8 @@ class PathFollowingTest {
   void aRobotHeldBeforeTheBendDrivesTheBendOnceLetGo() {
     var held = driveHeld(DriveConstants.PATH_FOLLOWER);
 
-    assertTrue(held.paused(), "holding the robot never paused the path");
-    // One pause of 1.17 s. Before the clock ramped back in, the setpoint left a robot at rest
-    // behind it and the same hold took five pauses and 1.77 s.
+    assertTrue(held.pauses() > 0, "holding the robot never paused the path");
+    // One pause, of 1.17 s.
     assertEquals(1, held.pauses(), "the robot paused again after it was let go");
     assertTrue(held.pausedSeconds() < 1.25, "the hold cost " + held.pausedSeconds() + " s paused");
     assertTrue(held.finished(), "a held robot never finished the path");
@@ -259,7 +258,6 @@ class PathFollowingTest {
   private record HeldRun(
       boolean finished,
       boolean timedOut,
-      boolean paused,
       int pauses,
       double pausedSeconds,
       double worstOffPath,
@@ -322,7 +320,6 @@ class PathFollowingTest {
     return new HeldRun(
         follower.isFinished(),
         follower.timedOut(),
-        pauses > 0,
         pauses,
         last("/PausedSeconds"),
         worstOffPath,
