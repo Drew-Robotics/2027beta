@@ -99,12 +99,12 @@ either is safe:
 CTRE's own `jsonUrl` inside the Phoenix file still 404s; the marketplace is the
 working source for it.
 
-Of the third-party files, `photonlib.json` is the one that still carries a
-hand-edited `wpilibYear`.
-PhotonVision has published nothing since `v2027.0.0-alpha-2`, whose upstream
-`wpilibYear` is `2027_alpha5`, and the marketplace has no photonlib in the
-alpha-7 set, so re-importing it reverts the field and the next build fails on
-the year rather than on anything real. Nothing in `src` imports it yet.
+`photonlib.json` and `photonsam.json` come from our PhotonVision fork
+(`Drew-Robotics/photonvision`, branch `gtsam-bench`), whose CI publishes them
+with the maven to <https://drew-robotics.github.io/photonvision/>. They declare
+`wpilibYear: 2027_alpha7` themselves, so re-importing from their `jsonUrl` is
+safe, and takes whatever version the fork last published. Upstream
+PhotonVision's `v2027.0.0-alpha-2` files say `2027_alpha5`; do not import those.
 
 ## Comments
 
