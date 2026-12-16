@@ -102,7 +102,7 @@ On this branch `photonlib.json` and `photonsam.json` come from our PhotonVision
 fork (`Drew-Robotics/photonvision`, branch `gtsam-bench`), whose CI publishes
 them with the maven to <https://drew-robotics.github.io/photonvision/>. They
 declare `wpilibYear: 2027_alpha7` themselves, so re-importing from their
-`jsonUrl` is safe. Upstream PhotonVision's `v2027.0.0-alpha-2` files say
+`jsonUrl` is safe, and takes whatever version the fork last published. Upstream PhotonVision's `v2027.0.0-alpha-2` files say
 `2027_alpha5`; do not import those.
 
 ## Comments
