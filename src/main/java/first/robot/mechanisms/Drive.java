@@ -364,17 +364,27 @@ public class Drive implements Mechanism {
   // Drives to the pose and ends once it has settled there, or on a timeout, which it reports
   // through lastDriveToPoseTimedOut() rather than by throwing. Alliance flipping is the caller's.
   public Command driveToPose(Supplier<Pose2d> target) {
-    return toPose(target, true).named("Drive.DriveToPose");
+    return driveToPose(target, pose);
+  }
+
+  // Steered by another pose than the field's estimate, such as Robot.poseAgainst.
+  public Command driveToPose(Supplier<Pose2d> target, Supplier<Pose2d> current) {
+    return toPose(target, current, true).named("Drive.DriveToPose");
   }
 
   // The same, but holds the pose until cancelled: for a teleop whileTrue.
   public Command holdPose(Supplier<Pose2d> target) {
-    return toPose(target, false).named("Drive.HoldPose");
+    return holdPose(target, pose);
+  }
+
+  public Command holdPose(Supplier<Pose2d> target, Supplier<Pose2d> current) {
+    return toPose(target, current, false).named("Drive.HoldPose");
   }
 
   // Closed loop on the estimator's heading, like drivePlanned, even under a teleop binding: this
   // is a controller holding a pose, not a driver's stick (ADR 0017).
-  private NeedsNameBuilderStage toPose(Supplier<Pose2d> target, boolean endWhenSettled) {
+  private NeedsNameBuilderStage toPose(
+      Supplier<Pose2d> target, Supplier<Pose2d> currentPose, boolean endWhenSettled) {
     return run(coroutine -> {
           driveToPoseTimedOut = false;
           driveToPoseLog.log("TimedOut", false);
@@ -383,7 +393,7 @@ public class Drive implements Mechanism {
                   DriveConstants.DRIVE_TO_POSE, Timer::getTimestamp, driveToPoseLog);
           boolean done = false;
           while (!done) {
-            var current = pose.get();
+            var current = currentPose.get();
             var heading = current.getRotation();
             var output =
                 controller.calculate(

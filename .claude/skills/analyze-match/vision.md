@@ -15,6 +15,7 @@ Under `/Telemetry`:
   - `Reason` is empty when accepted, and otherwise one of `CapturedInTheFuture`, `CapturedBeforeReset`, `NoYawRateHistory`, `Spinning`, `OutsideField` (off the field by more than the margin), `OffTheFloor` (z outside the height limits), `TagsTooFar` (`AverageTagDistance` over the limit), or `NoHeadingHistory` (a single-tag frame captured before the estimator had a heading for it, as just after a reset). On a `NoHeadingHistory` row `AverageTagDistance` is the camera's own range to the tag.
   - `RobotToCamera` (`Transform3d`), `Intrinsics` (row-major 3×3) and `Distortion` are logged once.
 - `Drive/Vision/{Measurement,Residual,Age,StdDevs}` repeat the accepted measurements as the estimator took them, with no camera name. `Drive/Vision/Replays` counts measurements that arrived after a newer one; each made the estimator re-apply the newer ones, which are not logged again.
+- `Vision/Target/` is the target pose, a second estimate fed only one structure's tags, logged only while something is scoring by it: `Tags`, `Pose`, and `InUse`, which is false while `Pose` is only the field's estimate. `Cameras/<camera>/` holds its own verdicts, in the columns above from `AverageTagDistance` to `Reason`, `Measurement` and `Timestamp` included. `Vision/Measurement` and the rest repeat what it accepted.
 - `Drive/Odometry/EstimatedPose` and `OdometryOnlyPose` are logged every loop.
 - In sim only, `Sim/TruePose` and `Sim/Vision/<camera>/`:
   - `TruePose` is the camera's true pose, logged every loop.

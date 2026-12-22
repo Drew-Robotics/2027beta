@@ -136,6 +136,10 @@ _Avoid_: pre-align, wheel pointing
 A season's vision code deciding whether to accept one measurement; it lives with the camera code, not in this repo.
 _Avoid_: filter, rejection
 
+**Target pose**:
+Where the robot is by one structure's tags alone, so it is right against that structure even when the structure stands off the layout. Used to score on it, and the field's estimate until one of its tags is seen.
+_Avoid_: relative pose, local pose
+
 **True pose**:
 Where the simulation says the robot actually is, in three dimensions, plotted against the odometry pose to make drift visible.
 _Avoid_: ground truth, sim pose

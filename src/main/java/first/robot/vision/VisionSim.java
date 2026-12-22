@@ -96,6 +96,12 @@ final class VisionSim implements AutoCloseable {
     cameras.add(new CameraSim(camera, sim, cameraLog));
   }
 
+  // Puts the tag the cameras see somewhere the layout does not say. Occlusion still uses the
+  // layout.
+  void moveTag(int id, Pose3d pose) {
+    targets.get(id).setPose(pose);
+  }
+
   void update(Pose3d truePose) {
     truePoses.addSample(RobotController.getMonotonicTime() / 1e9, truePose);
 
