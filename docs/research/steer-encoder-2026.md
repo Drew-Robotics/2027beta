@@ -5,7 +5,8 @@
 
 The 2026 chassis carries the parts this repo assumes: Mk5i modules, a Thrifty Absolute Magnetic
 Encoder on each, read by a SPARK Flex. It got a week of steer-encoder debugging, and several
-findings contradict `DriveConstants`. The code changes they ask for are
+findings contradict what `DriveConstants` assumed at `2bf6e2f`, which is what "this repo" means below. The
+span default and the minimum seed reading changed with this note; the rest is
 [#228](https://github.com/Drew-Robotics/2027beta/issues/228).
 
 ## Source and trust level
@@ -29,7 +30,7 @@ turns and one of about 1.5, at about 2.2 rad/s, all counterclockwise. "The Vorte
 
 ### A1. One module turn is not 5 V, and the supply does not cancel
 
-`STEER_SENSOR_SPAN` is 5 V, on the argument that the Thrifty is ratiometric and the Flex's ADC
+`STEER_SENSOR_SPAN` was 5 V, on the argument that the Thrifty is ratiometric and the Flex's ADC
 reads to the same rail. Two numbers contradict that:
 
 - The Flex never reports more than **5.00–5.01 V**, on any module. **[field] [measured]**
@@ -136,8 +137,8 @@ MAX, which can supply 3.3 V. The Flex has no 3.3 V pin (#33). **[source]**
    in the wrong one, its error changed with angle by up to about 15°, and near 0° the Thrifty moved
    only 0.66–0.70× as far as the Vortex. After the move, all four modules stayed within ±1.5° at
    every angle. **[field]** Turn each module through a full turn and confirm `SteerAbsolute` minus
-   `SteerAngle` stays within ±1.5°. Until #228 lands, expect the 5 V span alone to break that by up
-   to about 10°.
+   `SteerAngle` stays within ±1.5°. A drift that grows with the reading means the span is
+   wrong.
 2. **Keep straight-ahead away from the wrap.** BR reads 0.09–0.10 V when straight, inside the A2
    zone. **[field]** Rotate its magnet or board about 90° and re-zero.
 3. **Measured values.** **[field]**

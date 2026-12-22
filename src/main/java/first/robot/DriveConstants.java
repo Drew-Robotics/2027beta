@@ -81,6 +81,8 @@ public final class DriveConstants {
   // module has already left. The rate is 2026's, which is the last chassis this ran on.
   public static final Time STEER_SEED_PERIOD = Seconds.of(1);
   public static final AngularVelocity STEER_SEED_MAX_RATE = RadiansPerSecond.of(0.1);
+  // Past about 5 V the Flex reads from 0 again, so a reading below about 0.1 V matches two angles.
+  public static final Voltage STEER_SEED_MIN_READING = Volts.of(0.2);
 
   // === SDS Mk5i, off the manufacturer's layout drawing =========================================
 
@@ -168,9 +170,9 @@ public final class DriveConstants {
   // The primary encoder reports velocity in RPM, not rotations per second.
   public static final double DRIVE_VELOCITY_FACTOR = DRIVE_POSITION_FACTOR / 60;
 
-  // The analog's change over one module turn. 5 V is [unverified] and probably low: measure it at
-  // bring-up (docs/research/steer-encoder-2026.md, A1).
-  public static final Voltage STEER_SENSOR_SPAN = Volts.of(5);
+  // The analog's change over one module turn, as the 2026 robot measured it. [unverified] on any
+  // other: measure it at bring-up (docs/research/steer-encoder-2026.md, A1).
+  public static final Voltage STEER_SENSOR_SPAN = Volts.of(5.15);
   // Volts to module rotations. The analog seeds the steer encoder rather than closing a loop, so
   // this converts a reading and never a setpoint, and there is no velocity factor beside it:
   // nothing reads the analog's rate now that the loop and the characterisation take the encoder's.

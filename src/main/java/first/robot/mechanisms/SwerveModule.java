@@ -73,6 +73,7 @@ final class SwerveModule {
   private double lastSeedTimestamp;
   private int seedCount;
   private boolean seededForReset;
+  private boolean steerSeedAmbiguous;
 
   SwerveModule(SwerveModuleConfig config, ModuleGains gains, TelemetryTable log) {
     name = config.name();
@@ -363,7 +364,12 @@ final class SwerveModule {
             - steerOffsetRotations);
   }
 
+  private boolean readingIsAmbiguous() {
+    return steerSensor.getPosition().get() < DriveConstants.STEER_SEED_MIN_READING.in(Volts);
+  }
+
   void seedSteerFromAbsolute() {
+    steerSeedAmbiguous = readingIsAmbiguous();
     double motorRotations = DriveConstants.steerMotorRotations(getAbsoluteAngle().getRotations());
     Hardware.write("Swerve" + name + "SteerSeed", () -> steerEncoder.setPosition(motorRotations));
     lastSeedTimestamp = Timer.getTimestamp();
@@ -394,9 +400,15 @@ final class SwerveModule {
     // Seeding mid-slew writes an angle the module has already left, and the wheel coasts for a
     // while after a match: the offset that lands is the travel between the read and the write.
     if (Math.abs(getSteerRate().in(RadiansPerSecond))
-        <= DriveConstants.STEER_SEED_MAX_RATE.in(RadiansPerSecond)) {
+            <= DriveConstants.STEER_SEED_MAX_RATE.in(RadiansPerSecond)
+        // An ambiguous seed is about 10 degrees off at worst, which still beats no seed.
+        && (steerSeedAmbiguous || !readingIsAmbiguous())) {
       seedSteerFromAbsolute();
     }
+  }
+
+  boolean isSteerSeedAmbiguous() {
+    return steerSeedAmbiguous;
   }
 
   Distance getDriveDistance() {
@@ -466,6 +478,7 @@ final class SwerveModule {
     // sticky word that asked for it; the word itself is logged so the clear erases nothing that
     // was not already written down.
     moduleLog.log("SteerSeeds", seedCount);
+    moduleLog.log("SteerSeedAmbiguous", steerSeedAmbiguous);
     moduleLog.log("SteerStickyWarnings", steerMotor.getStickyWarnings().get().rawBits);
     moduleLog.log("SteerCurrent", Amps.of(steerMotor.getOutputCurrent().get()));
     moduleLog.log("SteerTemp", Celsius.of(steerMotor.getMotorTemperature().get()));

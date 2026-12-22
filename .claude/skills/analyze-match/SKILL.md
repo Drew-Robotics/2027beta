@@ -69,7 +69,7 @@ Paths are the file's, with the `/Telemetry` root our backend adds. The `DS:*` en
 - `/Telemetry/Robot/BatteryVoltage`, `BrownedOut`, `Can/Bus0/*`, `CpuTemp`, `SysActive`, `CommsDisableCount`, `Rail3V3/*`, `Pdh/*`: each is logged only where the platform's HAL implements it. What the platform could not source is named by a `hal-unimplemented` alert, with the signal names in `Texts`.
 - `/Telemetry/Robot/Alerts/{Ids,Texts,Levels,StartTimes}`: the active alert set as parallel arrays, `Ids` as `group/id`, written when the set changes. `Alerts/Uptime` changes on every 4 Hz poll and shows the poll was alive.
 - `/Telemetry/Robot/Radio/{Connected,Status}`.
-- `/Telemetry/Drive/Modules/<Corner>/`: `DriveFaults`, `SteerFaults` and `SteerStickyWarnings` are the `rawBits` of REVLib's `Faults` and `Warnings`, so nonzero is the finding and those classes name the bits; `DriveCurrent`, `SteerCurrent`, `DriveTemp`, `SteerTemp`; `SteerSeeds` counts reseeds of the steer encoder from the absolute sensor, and is the only record that a SPARK reset.
+- `/Telemetry/Drive/Modules/<Corner>/`: `DriveFaults`, `SteerFaults` and `SteerStickyWarnings` are the `rawBits` of REVLib's `Faults` and `Warnings`, so nonzero is the finding and those classes name the bits; `DriveCurrent`, `SteerCurrent`, `DriveTemp`, `SteerTemp`; `SteerSeeds` counts reseeds of the steer encoder from the absolute sensor, and is the only record that a SPARK reset; `SteerSeedAmbiguous` is true while the count rests on a reading near the sensor's wrap, so the angle may be about 10° off.
 
 **Did it go where we told it?**
 - `/Telemetry/Drive/Following/{AlongTrackError,CrossTrackError,HeadingError}` while a path runs, with `Setpoint` and `TimedOut`.
