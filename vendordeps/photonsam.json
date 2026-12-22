@@ -1,7 +1,7 @@
 {
   "fileName": "photonsam.json",
   "name": "photonsam",
-  "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
+  "version": "dev-v2027.0.0-alpha-2-279-g23cce0f2",
   "uuid": "31b1e2a7-2b30-4731-9015-e3219af97fb8",
   "wpilibVersion": "2027.1-1",
   "mavenUrls": [
@@ -12,7 +12,7 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photonsam-cpp",
-      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
+      "version": "dev-v2027.0.0-alpha-2-279-g23cce0f2",
       "skipInvalidPlatforms": true,
       "isJar": false,
       "validPlatforms": [
@@ -26,7 +26,7 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photontargeting-cpp",
-      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
+      "version": "dev-v2027.0.0-alpha-2-279-g23cce0f2",
       "skipInvalidPlatforms": true,
       "isJar": false,
       "validPlatforms": [
@@ -56,7 +56,7 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photonsam-cpp",
-      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
+      "version": "dev-v2027.0.0-alpha-2-279-g23cce0f2",
       "libName": "photonsam",
       "headerClassifier": "headers",
       "sharedLibrary": true,
@@ -72,7 +72,7 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photontargeting-cpp",
-      "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
+      "version": "dev-v2027.0.0-alpha-2-279-g23cce0f2",
       "libName": "photontargeting",
       "headerClassifier": "headers",
       "sharedLibrary": true,
@@ -90,12 +90,12 @@
     {
       "groupId": "org.photonvision",
       "artifactId": "photonsam-java",
-      "version": "dev-v2027.0.0-alpha-2-274-g79410b27"
+      "version": "dev-v2027.0.0-alpha-2-279-g23cce0f2"
     },
     {
       "groupId": "org.photonvision",
       "artifactId": "photontargeting-java",
-      "version": "dev-v2027.0.0-alpha-2-274-g79410b27"
+      "version": "dev-v2027.0.0-alpha-2-279-g23cce0f2"
     }
   ]
 }
