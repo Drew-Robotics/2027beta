@@ -4,6 +4,7 @@
 
 package first.robot.mechanisms;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -78,6 +79,19 @@ class TruePoseLogTest {
     assertTrue(maxX > 4.0, "never crossed the bump, reached x " + maxX);
     assertTrue(maxHeight > 0.1, "the logged true pose never rose: " + maxHeight + " m");
     assertTrue(maxPitchDegrees > 5, "the logged true pose pitched only " + maxPitchDegrees);
+  }
+
+  // The clock moves on only after updateSim, so the pose it steps to belongs to the next loop.
+  @Test
+  void theLoggedTruePoseIsTheOneTheLoopStartedWith() {
+    drive.placeInSim(new Pose2d(0, 0, Rotation2d.ZERO));
+    for (int loop = 0; loop < 100; loop++) {
+      drive.setVelocities(new ChassisVelocities(2, 0, 0));
+      var atLoopStart = drive.truePose().orElseThrow();
+      drive.updateSim();
+      assertEquals(atLoopStart, loggedTruePose(), "loop " + loop);
+    }
+    assertTrue(loggedTruePose().getX() > 0.1, "never got moving");
   }
 
   private static Pose3d loggedTruePose() {

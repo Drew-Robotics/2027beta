@@ -20,7 +20,7 @@ Every camera property is a placeholder for an OV9281-class camera until the real
 
 Vision simulation runs in desktop simulation and in tests, not on the bench Pi.
 
-`Robot.simulationPeriodic` lets the cameras look before `Drive.updateSim` steps the plant, because the clock advances only after both. The other order stamped each true pose one loop early, 1 cm at 2 m/s. Stamping the stepped pose one loop ahead was rejected: a frame captured in the loop after `placeAtStartOf` would blend the poses either side of the move, and pass `CapturedBeforeReset`.
+`Robot.simulationPeriodic` lets the cameras look before `Drive.updateSim` steps the plant, because the clock advances only after both. The other order stamped each true pose one loop early, 1 cm at 2 m/s. Stamping the stepped pose one loop ahead was rejected: a frame captured in the loop after `placeAtStartOf` would blend the poses either side of the move, and pass `CapturedBeforeReset`. `Drive.updateSim` logs `Sim/TruePose` before it steps, for the same reason.
 
 After the clock and yaw-rate checks, a measurement is held to `PoseLimits`, which read only the measurement, the tags its solve used and the field's size, never the estimate: `OutsideField` past half a metre beyond a wall, `OffTheFloor` outside -0.5 m to 1.0 m (6328's 2026 values), and `TagsTooFar` when the solved camera is more than 7 m from those tags on average. That is past 5687's 6 m, because the std devs already scale with the square of distance and both simulated runs that stop far from tags sit at 6.4 m to 6.6 m, which 6 m would have rejected. Ambiguity, tag area and implied speed are left out: the first two only matter to single-tag solves, and the third compares against the estimate.
 
