@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import org.wpilib.backend.DataLogTelemetryBackend;
 import org.wpilib.backend.NetworkTablesTelemetryBackend;
@@ -248,6 +249,11 @@ public class Robot extends OpModeRobot {
 
   private Pose2d estimatedPose() {
     return poseEstimator.getEstimatedPose();
+  }
+
+  // For Drive.driveToPose while scoring on the structure that carries these tags. Ask every loop.
+  public Pose2d poseAgainst(Set<Integer> tags) {
+    return vision.map(v -> v.poseAgainst(tags)).orElseGet(this::estimatedPose);
   }
 
   public Rotation2d driverHeading() {
