@@ -3,7 +3,7 @@
   "name": "photonsam",
   "version": "dev-v2027.0.0-alpha-2-274-g79410b27",
   "uuid": "31b1e2a7-2b30-4731-9015-e3219af97fb8",
-  "wpilibYear": "2027_alpha7",
+  "wpilibVersion": "2027.1-1",
   "mavenUrls": [
     "https://drew-robotics.github.io/photonvision/maven"
   ],

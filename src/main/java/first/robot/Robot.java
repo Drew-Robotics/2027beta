@@ -160,8 +160,7 @@ public class Robot extends OpModeRobot {
             unavailable, "Can/Bus0/*", () -> RobotController.getCANStatus(Constants.CAN_BUS));
 
     // The fault count is what this group is for: it separates a sensor that failed from a rail
-    // that browned out under it. The voltage alone is a hardcoded constant on some platforms, so
-    // it is logged only alongside the count that makes it worth reading.
+    // that browned out under it.
     boolean railCurrent =
         implemented(unavailable, "Rail3V3/Current", RobotController::getCurrent3V3);
     boolean railFaults =
@@ -328,7 +327,6 @@ public class Robot extends OpModeRobot {
 
     // The 3.3 V rail feeds the sensors.
     if (hasRail3V3) {
-      railLog.log("Voltage", RobotController.getMeasureVoltage3V3());
       railLog.log("Current", RobotController.getMeasureCurrent3V3());
       railLog.log("FaultCount", RobotController.getFaultCount3V3());
     }

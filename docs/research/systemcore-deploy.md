@@ -3,7 +3,7 @@
 Research for [Drew-Robotics/2027beta#9](https://github.com/Drew-Robotics/2027beta/issues/9).
 
 **Date:** 2026-08-24. **Trimmed and re-checked** against allwpilib `afecc1194` and GradleRIO
-`2027.0.0-alpha-8` (the versions `build.gradle` pins): the alpha-6 plugin snapshot, the local-publish
+`2027.0.0-alpha-8` (the versions `build.gradle` pinned before beta 1): the alpha-6 plugin snapshot, the local-publish
 workflow, the TimedRobot challenge and the questions later research answered were removed.
 
 ## How to read this document

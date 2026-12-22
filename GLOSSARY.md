@@ -23,7 +23,7 @@ A named, justified edit to **the stock template**, carrying a one-line comment a
 _Avoid_: customisation, tweak
 
 **The year gate**:
-GradleRIO's check that every vendordep declares exactly the `wpilibYear` it expects, which can differ from the year **upstream**'s own files declare.
+GradleRIO's check that every vendordep declares exactly the `wpilibVersion` it expects (`wpilibYear` before beta 1), which can differ from what **upstream**'s own files declare.
 _Avoid_: version check
 
 **A carry**:
