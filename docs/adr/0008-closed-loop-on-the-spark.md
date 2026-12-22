@@ -9,8 +9,8 @@ Both module loops close on the SPARK at 1 kHz, with kS and kV in `FeedForwardCon
 
 ## Consequences
 
-All from the 2026 robot (`docs/research/steer-encoder-2026.md`); the code changes are #228.
+Measurements and sources are in `docs/research/steer-encoder-2026.md`.
 
 - The seed is only as good as `STEER_SENSOR_SPAN`, and its 5 V is unverified. The claim behind it, that the encoder and the SPARK's ADC share a rail so supply variation cancels, is unverified too: one module turn measured about 5.15 V while the Flex read no higher than about 5.0 V.
-- A seed can land about 10° off just past the wrap, where readings from 0 to about 0.10 V match two angles, and up to half a turn off on a one-sample spike at the wrap. Nothing gates either yet.
-- Leave the encoder's J2 jumper unsoldered. It shorts the board's 5 V rail to its 3.3 V rail, and Thrifty advises against powering a bridged board at 5 V. The risk is damage to the sensor; the output range does not change.
+- A seed can land about 10° off just past the wrap, where readings from 0 to about 0.10 V match two angles, and up to half a turn off on a one-sample spike at the wrap. Gating the seed is #228.
+- Leave the encoder's J2 jumper unsoldered. It shorts the board's 5 V rail to its 3.3 V rail, and Thrifty advises against powering a bridged board at 5 V. The risk is possible damage to the sensor; the output range does not change.

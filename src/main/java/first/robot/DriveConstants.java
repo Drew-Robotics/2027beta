@@ -168,8 +168,8 @@ public final class DriveConstants {
   // The primary encoder reports velocity in RPM, not rotations per second.
   public static final double DRIVE_VELOCITY_FACTOR = DRIVE_POSITION_FACTOR / 60;
 
-  // The analog's change over one module turn. [unverified] The 2026 robot measured about 5.15 V, so
-  // measure it at bring-up (docs/research/steer-encoder-2026.md).
+  // The analog's change over one module turn. 5 V is [unverified] and probably low: measure it at
+  // bring-up (docs/research/steer-encoder-2026.md, A1).
   public static final Voltage STEER_SENSOR_SPAN = Volts.of(5);
   // Volts to module rotations. The analog seeds the steer encoder rather than closing a loop, so
   // this converts a reading and never a setpoint, and there is no velocity factor beside it:
@@ -478,8 +478,8 @@ public final class DriveConstants {
   private static final Distance HALF_TRACK = TRACK_WIDTH.div(2);
   private static final Distance HALF_BASE = WHEELBASE.div(2);
 
-  // The steer offsets and drive inversions are stale: they predate the 2026 chassis's own re-zero.
-  // Re-zero at bring-up before driving (docs/research/steer-encoder-2026.md, A4).
+  // The steer offsets are stale and need a bring-up re-zero. An offset and its drive inversion
+  // change together (docs/research/steer-encoder-2026.md, A4).
   public static final DriveConfig DRIVE =
       new DriveConfig(
           new SwerveModuleConfig(

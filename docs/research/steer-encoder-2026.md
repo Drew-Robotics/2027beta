@@ -22,8 +22,8 @@ findings contradict `DriveConstants`. The code changes they ask for are
 | 2026 code | `drewbot-offseason-2026`, branch `camera`: `a760a0f`, `ea38537`, `49f14ec`, `927fc9a` |
 | Live readings, 30 s drives | 2026-12-10, reported in #166 |
 
-The logs hold 36 module sweeps: nine runs of about two turns, four modules each, at about
-2.2 rad/s, all counterclockwise. "The Vortex" below is the steer motor's own encoder.
+The logs hold 36 module sweeps: nine runs of four modules each, eight of about two
+turns and one of about 1.5, at about 2.2 rad/s, all counterclockwise. "The Vortex" below is the steer motor's own encoder.
 
 ## A. What this repo has wrong or missing
 
@@ -34,7 +34,7 @@ reads to the same rail. Two numbers contradict that:
 
 - The Flex never reports more than **5.00–5.01 V**, on any module. **[field] [measured]**
 - The slope against the Vortex is **5.14–5.15 V per module turn** on all four modules, fitted
-  between 0.3 V and 4.7 V. Sweeps with an outlier in them fit lower, to 5.11 V. **[measured]**
+  between 0.3 V and 4.7 V. Some sweeps with an outlier in them fit lower, to 5.11 V. **[measured]**
 
 #166 also reports a second analysis of the same sweeps, pairing each analog sample with a Vortex
 angle, which gave 4.94 / 4.96 / 4.99 / 5.02 V (FL/FR/BL/BR). **[field]** The likely reason the two
@@ -87,7 +87,7 @@ A voltage band alone does not reject these, because 2.5 V is a good-looking read
 gate does not either, because it reads the motor encoder. The 2026 code asks for two analog
 readings in a row within 1° of each other. **[source]**
 
-### A4. The offsets and drive inversions in `DriveConstants.DRIVE` are stale
+### A4. The offsets in `DriveConstants.DRIVE` are stale, and the inversions go with them
 
 The offsets there (3.595 / 4.955 / 1.035 / 3.114 rad) were taken on the 2π/5 scale, before FL's
 encoder board was moved (B1), and before the 2026-12-10 straightedge re-zero. **[field]**
@@ -104,7 +104,11 @@ gears facing outward: **[field] [source]**
 
 The volts are computed from the other columns, not read off the robot. **[inferred]**
 
-This repo inverts FR and BR instead. **Do not copy these numbers across**: they depend on the span
+This repo inverts FR and BR instead. In volts, only FR and BL moved between the two sets, each by
+about half a turn, and only those two swap inversion, so each set is probably consistent in itself.
+**[inferred]** Change an offset and its inversion together.
+
+**Do not copy these numbers across**: they depend on the span
 and on the inversion convention. Re-zero at bring-up, and record the volts at straight for each
 module, because volts do not depend on the span.
 
@@ -137,7 +141,7 @@ MAX, which can supply 3.3 V. The Flex has no 3.3 V pin (#33). **[source]**
 2. **Keep straight-ahead away from the wrap.** BR reads 0.09–0.10 V when straight, inside the A2
    zone. **[field]** Rotate its magnet or board about 90° and re-zero.
 3. **Measured values.** **[field]**
-   - Steering is 26:1: `TravelRatio` is 1.000 on all four modules.
+   - Steering is 26:1: the 2026 sweep command's `TravelRatio` is 1.000 on all four modules.
    - All four count up when turned counterclockwise seen from above, so no steer inversion is
      needed. A module turned 180° on the frame does not change that.
    - Analog noise at rest is 0.05–0.1°.
