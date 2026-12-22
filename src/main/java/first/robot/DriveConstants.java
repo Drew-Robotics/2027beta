@@ -168,9 +168,8 @@ public final class DriveConstants {
   // The primary encoder reports velocity in RPM, not rotations per second.
   public static final double DRIVE_VELOCITY_FACTOR = DRIVE_POSITION_FACTOR / 60;
 
-  // The Thrifty analog is ratiometric and swings the full supply rail over one turn of the
-  // module, and the Flex's analog input reads to that same rail, so the two cancel. That holds only
-  // with the encoder's 3.3 V jumper left unsoldered.
+  // The analog's change over one module turn. [unverified] The 2026 robot measured about 5.15 V, so
+  // measure it at bring-up (docs/research/steer-encoder-2026.md).
   public static final Voltage STEER_SENSOR_SPAN = Volts.of(5);
   // Volts to module rotations. The analog seeds the steer encoder rather than closing a loop, so
   // this converts a reading and never a setpoint, and there is no velocity factor beside it:
@@ -479,8 +478,8 @@ public final class DriveConstants {
   private static final Distance HALF_TRACK = TRACK_WIDTH.div(2);
   private static final Distance HALF_BASE = WHEELBASE.div(2);
 
-  // Steer offsets are the 2026 chassis's, measured there in radians against the same analog and
-  // the same raw-minus-offset convention, so they carry over unconverted.
+  // The steer offsets and drive inversions are stale: they predate the 2026 chassis's own re-zero.
+  // Re-zero at bring-up before driving (docs/research/steer-encoder-2026.md, A4).
   public static final DriveConfig DRIVE =
       new DriveConfig(
           new SwerveModuleConfig(
