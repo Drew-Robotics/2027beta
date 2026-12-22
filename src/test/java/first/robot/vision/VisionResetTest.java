@@ -98,8 +98,8 @@ class VisionResetTest {
       drive.updateYawRateHistory();
       estimator.odometryUpdate(drive.getGyroOrientation(), drive.getModulePositions());
       vision.periodic();
-      drive.updateSim();
       vision.updateSim();
+      drive.updateSim();
       SimHooks.stepTiming(LOOP);
     }
   }

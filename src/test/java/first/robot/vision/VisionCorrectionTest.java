@@ -76,6 +76,7 @@ class VisionCorrectionTest {
 
   private static boolean slipped;
   private static Pose3d truth;
+  private static Pose3d lastLookedFrom;
   private static int stoppedFrom;
 
   @BeforeAll
@@ -152,8 +153,9 @@ class VisionCorrectionTest {
       estimator.odometryUpdate(drive.getGyroOrientation(), drive.getModulePositions());
       vision.periodic();
       drive.setVelocities(velocities);
-      drive.updateSim();
+      lastLookedFrom = drive.truePose().orElseThrow();
       vision.updateSim();
+      drive.updateSim();
       var slip = backend.getLastValue("/Sim/ModuleSlip", boolean[].class);
       for (int wheel = 0; slip != null && wheel < slip.length; wheel++) {
         slipped |= slip[wheel];
@@ -241,7 +243,7 @@ class VisionCorrectionTest {
       var simTable = "/Sim/Vision/" + camera.name() + "/";
       var cameraPose =
           (Pose3d) ((LogStructValue<?>) values(simTable + "TruePose", 0).getLast()).value();
-      var expected = truth.plus(camera.robotToCamera());
+      var expected = lastLookedFrom.plus(camera.robotToCamera());
       assertEquals(0, cameraPose.getTranslation().getDistance(expected.getTranslation()), 1e-9);
       assertEquals(2, ((long[]) values(simTable + "Resolution", 0).getLast()).length);
     }

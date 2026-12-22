@@ -393,8 +393,10 @@ public class Robot extends OpModeRobot {
 
   @Override
   public void simulationPeriodic() {
-    drive.updateSim();
+    // The cameras look first: drive.updateSim() moves the robot a loop ahead of the clock, which
+    // stamps the pose they see.
     vision.ifPresent(Vision::updateSim);
+    drive.updateSim();
   }
 
   @Override

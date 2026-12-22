@@ -1023,6 +1023,9 @@ public class Drive implements Mechanism {
   }
 
   public void updateSim() {
+    // Before the step, which moves the plant a loop ahead of the clock that stamps the log.
+    simLog.log("TruePose", physics.truePose(), Pose3d.struct);
+
     retry(() -> gyroSim.setSupplyVoltage(physics.batteryVoltage()));
 
     var driveVolts = new double[MODULES];
@@ -1128,7 +1131,6 @@ public class Drive implements Mechanism {
     retry(() -> gyroSim.setPitch(attitude.getMeasureY()));
     retry(() -> gyroSim.setRoll(attitude.getMeasureX()));
 
-    simLog.log("TruePose", physics.truePose(), Pose3d.struct);
     simLog.log("WheelLoads", physics.wheelLoads());
     simLog.log("ChassisContact", physics.chassisTouchesField());
     simLog.log("ModuleSlip", slipped);

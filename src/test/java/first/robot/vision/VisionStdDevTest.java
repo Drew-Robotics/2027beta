@@ -204,10 +204,10 @@ class VisionStdDevTest {
     errors.odometry().add(ErrorSummary.translationError(scaled.getOdometryOnlyPose(), truth));
 
     drive.setVelocities(velocities);
-    drive.updateSim();
     // Where VisionSim takes the camera pose from, so a frame's residual is against its capture.
     TRUTH.addSample(Timer.getMonotonicTimestamp(), drive.truePose().orElseThrow());
     vision.updateSim();
+    drive.updateSim();
     SimHooks.stepTiming(LOOP);
   }
 
