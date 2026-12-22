@@ -150,26 +150,6 @@ wpi.java.runSimWithDebugJni = false
 // Set this to true to enable desktop support.
 def includeDesktopSupport = true
 
-// Departs from the template: GradleRIO compiles against WPILib's modules, and javac refuses a class in
-// a package another module owns, so the Units carry compiles as a patch to wpilib.math. The robot
-// itself runs from the classpath, where a separate jar is enough. Delete with the carry.
-sourceSets {
-    wpilibCarry
-}
-tasks.named('compileWpilibCarryJava') {
-    // GradleRIO gives module paths only to the source sets that exist when it is applied.
-    def modules = classpath
-    classpath = files()
-    options.compilerArgumentProviders.add({
-        ['--module-path', modules.asPath, '--add-modules', 'wpilib.math',
-         '--patch-module', "wpilib.math=${file('src/wpilibCarry/java')}"]
-    } as CommandLineArgumentProvider)
-}
-def wpilibCarryJar = tasks.register('wpilibCarryJar', Jar) {
-    archiveClassifier = 'wpilib-carry'
-    from sourceSets.wpilibCarry.output
-}
-
 // Defining my dependencies. In this case, WPILib (+ friends), and vendor libraries.
 // Also defines JUnit 5.
 dependencies {
@@ -177,8 +157,6 @@ dependencies {
     annotationProcessor wpi.java.deps.wpilibAnnotations()
     implementation wpi.java.deps.wpilib()
     implementation wpi.java.vendor.java()
-    wpilibCarryImplementation wpi.java.deps.wpilib()
-    runtimeOnly files(wpilibCarryJar)
     // Hand-added, a departure from the generated file: the engine behind first.robot.sim. Every
     // platform jar carries the same classes; the ReleaseSp jars carry only the native library,
     // which first.robot.sim extracts and loads itself.
