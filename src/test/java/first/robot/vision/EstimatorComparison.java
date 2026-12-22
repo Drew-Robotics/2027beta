@@ -93,6 +93,16 @@ final class EstimatorComparison {
       List<EstimatorTrial.Condition> conditions,
       long seed,
       String name) {
+    return run(script, mounts, conditions, MovedField.still(), seed, name);
+  }
+
+  Run run(
+      Script script,
+      List<Camera> mounts,
+      List<EstimatorTrial.Condition> conditions,
+      MovedField field,
+      long seed,
+      String name) {
     var runLog = log.getTable(name);
     var prefix = "run" + runs++ + "-";
     var start = script.target(0);
@@ -156,6 +166,7 @@ final class EstimatorComparison {
       // plant
       // has already moved on by a loop.
       SimHooks.stepTiming(LOOP);
+      field.apply(t, layout, world);
       world.update(drive.truePose().orElseThrow());
       for (var camera : cameras) {
         for (var frame : camera.frames().getAllUnreadResults()) {
@@ -175,7 +186,7 @@ final class EstimatorComparison {
     return run;
   }
 
-  private static ChassisVelocities follow(Script script, double t, boolean moving, Pose2d truth) {
+  static ChassisVelocities follow(Script script, double t, boolean moving, Pose2d truth) {
     var target = script.target(t);
     double vx = POSITION_GAIN * (target.getX() - truth.getX());
     double vy = POSITION_GAIN * (target.getY() - truth.getY());

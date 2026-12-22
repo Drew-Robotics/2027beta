@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import org.photonvision.PhotonCamera;
 import org.photonvision.simulation.PhotonCameraSim;
 import org.photonvision.targeting.PhotonPipelineResult;
@@ -30,7 +31,27 @@ final class EstimatorTrial implements AutoCloseable {
       Transform3d mountError,
       double wheelScale,
       FactorGraphEstimate.Noise noise,
-      double stdDevScale) {}
+      double stdDevScale,
+      Set<Integer> onlyTags,
+      FactorGraphEstimate.Movable movable) {
+    Condition(
+        String name,
+        FrameFaults faults,
+        Transform3d mountError,
+        double wheelScale,
+        FactorGraphEstimate.Noise noise,
+        double stdDevScale) {
+      this(
+          name,
+          faults,
+          mountError,
+          wheelScale,
+          noise,
+          stdDevScale,
+          Set.of(),
+          FactorGraphEstimate.Movable.NONE);
+    }
+  }
 
   private record Feed(Camera believed, PhotonCameraSim publisher) {}
 
@@ -44,6 +65,7 @@ final class EstimatorTrial implements AutoCloseable {
   private final PoseEstimator odometry;
   final List<Pose3d> currentPoses = new ArrayList<>();
   final List<Pose3d> graphPoses = new ArrayList<>();
+  final List<Pose3d> graphHubs = new ArrayList<>();
   final List<Arrival> received = new ArrayList<>();
 
   private final FactorGraphEstimate graph;
@@ -109,7 +131,9 @@ final class EstimatorTrial implements AutoCloseable {
             drive,
             log.getTable("Vision"),
             log.getTable("Sim"));
-    graph = new FactorGraphEstimate(layout, condition.noise(), log.getTable("Gtsam"));
+    graph =
+        new FactorGraphEstimate(
+            layout, condition.noise(), condition.movable(), log.getTable("Gtsam"));
   }
 
   private SwerveModulePosition[] wheels(Drive drive) {
@@ -134,6 +158,9 @@ final class EstimatorTrial implements AutoCloseable {
     var believed =
         calibrations.computeIfAbsent(feed.believed(), c -> condition.faults().believed(actual));
     var faulted = condition.faults().apply(frame, believed, layout, random);
+    if (!condition.onlyTags().isEmpty()) {
+      faulted = FrameFaults.only(condition.onlyTags(), faulted, believed, layout);
+    }
     feed.publisher().submitProcessedFrame(faulted, frame.metadata.publishTimestampNanos);
     arrivals.add(new Arrival(time, feed.believed(), faulted));
   }
@@ -153,6 +180,11 @@ final class EstimatorTrial implements AutoCloseable {
     current.log();
     currentPoses.add(current.getEstimatedPose3d());
     graphPoses.add(graph.step());
+    graphHubs.add(graph.hub());
+  }
+
+  List<Double> stepMillis() {
+    return graph.stepMillis();
   }
 
   int graphFailures() {

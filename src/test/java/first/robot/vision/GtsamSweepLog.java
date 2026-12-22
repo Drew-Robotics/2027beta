@@ -61,7 +61,7 @@ class GtsamSweepLog {
     comparison = new EstimatorComparison(new TelemetryTable(new DiscardTelemetryBackend()));
   }
 
-  private record Fault(String name, FrameFaults frames, Transform3d mount, double wheelScale) {
+  record Fault(String name, FrameFaults frames, Transform3d mount, double wheelScale) {
     Fault(String name, FrameFaults frames) {
       this(name, frames, MOUNTED_RIGHT, 1);
     }
@@ -85,7 +85,7 @@ class GtsamSweepLog {
         new Rotation3d(Degrees.of(degrees), Degrees.of(degrees), Degrees.of(degrees)));
   }
 
-  private static final List<Fault> FAULTS =
+  static final List<Fault> FAULTS =
       List.of(
           new Fault("none", FrameFaults.NONE),
           new Fault("focal length +1 %", FrameFaults.calibration(1.01, 0)),

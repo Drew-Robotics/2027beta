@@ -250,8 +250,30 @@ tasks.register('gtsamSweep', Test) {
     outputs.upToDateWhen { false }
 }
 
+// LOCAL EXPERIMENT: photonsam from a fork worktree on this Mac, in place of the published one.
+def localSam = file("${System.getProperty('user.home')}/dev/photonvision/.claude/worktrees/robust-corners/photon-sam/build/libs")
+sourceSets.test.compileClasspath = files("$localSam/photon-sam.jar") + sourceSets.test.compileClasspath
+tasks.register('robustLoss', Test) {
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = files("$localSam/photon-sam.jar") + sourceSets.test.runtimeClasspath
+    filter { includeTestsMatching 'first.robot.vision.' + (project.findProperty('log') ?: 'RobustLossLog') + '$' + (project.findProperty('phase') ?: 'Tune') + '*' }
+    systemProperty 'robust.out', file('logs/robust').absolutePath
+    systemProperty 'robust.best', project.findProperty('best') ?: ''
+    maxParallelForks = 6
+    outputs.upToDateWhen { false }
+    doFirst {
+        copy {
+            from "$localSam/photonsamJNI/shared/osxuniversal/release/libphotonsamJNI.dylib"
+            into 'build/jni/release'
+        }
+    }
+}
+
 tasks.named('test') {
     filter {
+        excludeTestsMatching 'first.robot.vision.RobustLossLog*'
+        excludeTestsMatching 'first.robot.vision.MovedFieldLog*'
+        excludeTestsMatching 'first.robot.vision.MatchLog*'
         excludeTestsMatching 'first.robot.vision.GtsamSweepLog'
         excludeTestsMatching 'first.robot.CommandTimelineLog'
         excludeTestsMatching 'first.robot.SimCostLog'
@@ -271,6 +293,7 @@ wpi.java.configureTestTasks(tasks.named('sysidLog').get())
 wpi.java.configureTestTasks(tasks.named('commandLog').get())
 wpi.java.configureTestTasks(tasks.named('simCost').get())
 wpi.java.configureTestTasks(tasks.named('gtsamSweep').get())
+wpi.java.configureTestTasks(tasks.named('robustLoss').get())
 
 jar {
     from('src') { into 'backup/src' }

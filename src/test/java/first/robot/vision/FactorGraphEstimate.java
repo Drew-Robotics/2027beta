@@ -5,7 +5,9 @@
 package first.robot.vision;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.photonvision.estimation.TargetModel;
 import org.photonvision.jni.GTSAMConcurrentLocalizer;
@@ -24,7 +26,35 @@ import org.wpilib.util.runtime.RuntimeLoader;
 // graph already holds the odometry. Its clock is microseconds and ours is nanoseconds.
 final class FactorGraphEstimate implements AutoCloseable {
   // The standard deviations of one 5 ms odometry step and of a tag corner.
-  record Noise(double stepMetres, double stepRadians, double cornerPx) {}
+  record Noise(
+      double stepMetres, double stepRadians, double cornerPx, Loss loss, double threshold) {
+    Noise(double stepMetres, double stepRadians, double cornerPx) {
+      this(stepMetres, stepRadians, cornerPx, Loss.SQUARED, 0);
+    }
+
+    Noise with(Loss robust, double at) {
+      return new Noise(stepMetres, stepRadians, cornerPx, robust, at);
+    }
+  }
+
+  // What a corner far off the estimate may do: SQUARED pulls in proportion, HUBER pulls no harder
+  // past the threshold, CAUCHY lets go. The threshold is in corner standard deviations.
+  enum Loss {
+    SQUARED,
+    HUBER,
+    CAUCHY
+  }
+
+  // Structures the graph may move about the layout: the first standard deviations, then how fast
+  // they may drift, per root second.
+  record Movable(
+      List<MovedField.Element> elements,
+      double metres,
+      double radians,
+      double walkMetres,
+      double walkRadians) {
+    static final Movable NONE = new Movable(List.of(), 0, 0, 0, 0);
+  }
 
   private static final double SEED_METRES = 0.05;
   private static final double SEED_RADIANS = Math.toRadians(2);
@@ -37,18 +67,36 @@ final class FactorGraphEstimate implements AutoCloseable {
   private final TelemetryTable log;
   private Pose3d lastOdometry;
   private int failures;
+  private final Movable movable;
+  private final List<Double> stepMillis = new ArrayList<>();
 
-  FactorGraphEstimate(Field layout, Noise noise, TelemetryTable log) {
+  FactorGraphEstimate(Field layout, Noise noise, Movable movable, TelemetryTable log) {
+    this.movable = movable;
     try {
       RuntimeLoader.loadLibrary("photonsamJNI");
     } catch (IOException e) {
       throw new IllegalStateException(e);
     }
     localizer = new GTSAMConcurrentLocalizer(layout, TargetModel.kAprilTag36h11);
+    for (var element : movable.elements()) {
+      localizer.addElement(
+          element.tags().stream().mapToInt(Integer::intValue).toArray(),
+          element.centre(),
+          movable.metres(),
+          movable.radians(),
+          movable.walkMetres(),
+          movable.walkRadians());
+    }
     stepNoise = GTSAMExtras.NoiseModel.Diagonal(sigmas(noise.stepRadians(), noise.stepMetres()));
     seedNoise = GTSAMExtras.NoiseModel.Diagonal(sigmas(SEED_RADIANS, SEED_METRES));
-    cornerNoise =
+    var gaussian =
         GTSAMExtras.NoiseModel.Diagonal(VecBuilder.fill(noise.cornerPx(), noise.cornerPx()));
+    cornerNoise =
+        switch (noise.loss()) {
+          case SQUARED -> gaussian;
+          case HUBER -> GTSAMExtras.NoiseModel.Huber(gaussian, noise.threshold());
+          case CAUCHY -> GTSAMExtras.NoiseModel.Cauchy(gaussian, noise.threshold());
+        };
     this.log = log;
   }
 
@@ -61,6 +109,17 @@ final class FactorGraphEstimate implements AutoCloseable {
     lastOdometry = odometry;
     localizer.submitReset(pose, seedNoise, nanos / 1000);
     localizer.step();
+  }
+
+  void reseed(Pose3d pose, GTSAMExtras.NoiseModel noise, Pose3d odometry, long nanos) {
+    lastOdometry = odometry;
+    localizer.submitReset(pose, noise, nanos / 1000);
+  }
+
+  void addOdometry(Pose3d odometry, GTSAMExtras.NoiseModel noise, long nanos) {
+    localizer.submitOdometry(
+        new Pose3d().plus(new Transform3d(lastOdometry, odometry)), noise, nanos / 1000);
+    lastOdometry = odometry;
   }
 
   void addOdometry(Pose3d odometry, long nanos) {
@@ -93,10 +152,36 @@ final class FactorGraphEstimate implements AutoCloseable {
     }
   }
 
+  // Where the graph puts the red hub. With each tag its own element, from the two on the face the
+  // robot aims at, since those are what it sees.
+  Pose3d hub() {
+    var centre = MovedField.RED_HUB.centre();
+    if (movable.elements().isEmpty()) {
+      return centre;
+    }
+    if (movable.elements().get(0) == MovedField.RED_HUB) {
+      return localizer.getElementPose(0);
+    }
+    var a = fromTag(3, centre);
+    var b = fromTag(4, centre);
+    return a.interpolate(b, 0.5);
+  }
+
+  private Pose3d fromTag(int id, Pose3d centre) {
+    var nominal = movable.elements().get(id - 1).centre();
+    return localizer.getElementPose(id - 1).plus(new Transform3d(nominal, centre));
+  }
+
+  List<Double> stepMillis() {
+    return stepMillis;
+  }
+
   Pose3d step() {
+    long began = System.nanoTime();
     // An unsolvable graph throws and leaves the last pose standing, as it would on the robot.
     try {
       localizer.step();
+      stepMillis.add((System.nanoTime() - began) / 1e6);
       // Roll, pitch, yaw, then x, y, z, along the robot's axes.
       log.log("StdDevs", localizer.getPoseComponentStdDevs().getData());
     } catch (RuntimeException e) {

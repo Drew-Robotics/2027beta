@@ -49,10 +49,20 @@ public final class Vision implements AutoCloseable {
       Drive drive,
       TelemetryTable log,
       TelemetryTable simLog) {
+    this(config, estimator, drive, log, simLog, Field.loadField(Fields.FRC_2026_REBUILT_WELDED));
+  }
+
+  Vision(
+      VisionConfig config,
+      PoseEstimator estimator,
+      Drive drive,
+      TelemetryTable log,
+      TelemetryTable simLog,
+      Field layout) {
     this.config = config;
     this.estimator = estimator;
     this.drive = drive;
-    layout = Field.loadField(Fields.FRC_2026_REBUILT_WELDED);
+    this.layout = layout;
     sim =
         RobotBase.isSimulation()
             ? Optional.of(

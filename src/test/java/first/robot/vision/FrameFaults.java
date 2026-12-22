@@ -109,6 +109,33 @@ record FrameFaults(
         multiTag);
   }
 
+  // What the coprocessor would have sent had it only looked for these tags.
+  static PhotonPipelineResult only(
+      java.util.Set<Integer> tags, PhotonPipelineResult frame, Calibration believed, Field layout) {
+    var targets =
+        frame.targets.stream().filter(target -> tags.contains(target.getFiducialId())).toList();
+    Optional<MultiTargetPNPResult> multiTag =
+        targets.size() < 2
+            ? Optional.empty()
+            : VisionEstimation.estimateCamPosePNP(
+                    believed.intrinsics(),
+                    believed.distortion(),
+                    targets,
+                    layout,
+                    TargetModel.kAprilTag36h11)
+                .map(
+                    solve ->
+                        new MultiTargetPNPResult(
+                            solve, targets.stream().map(t -> (short) t.getFiducialId()).toList()));
+    return new PhotonPipelineResult(
+        frame.metadata.sequenceID,
+        frame.metadata.captureTimestampNanos,
+        frame.metadata.publishTimestampNanos,
+        frame.metadata.timeSinceLastPong,
+        targets,
+        multiTag);
+  }
+
   // PhotonCameraSim.process's own steps for one tag.
   private PhotonTrackedTarget resolve(
       PhotonTrackedTarget target, SimCameraProperties properties, Random random) {

@@ -243,6 +243,15 @@ public final class PoseEstimator {
     return fused.sampleAt(timestamp).map(pose -> pose.getRotation().toRotation2d());
   }
 
+  public boolean slipping() {
+    for (boolean slip : slipRejecting.slipDetected()) {
+      if (slip) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   public Pose3d getOdometryOnlyPose() {
     return odometryOnly.getEstimatedPosition();
   }
