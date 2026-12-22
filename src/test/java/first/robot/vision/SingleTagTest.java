@@ -152,9 +152,9 @@ class SingleTagTest {
 
       drive.setVelocities(
           i < driving ? new ChassisVelocities(SPEED, 0, 0) : new ChassisVelocities());
-      drive.updateSim();
       on.vision().updateSim();
       off.vision().updateSim();
+      drive.updateSim();
       SimHooks.stepTiming(LOOP);
     }
   }

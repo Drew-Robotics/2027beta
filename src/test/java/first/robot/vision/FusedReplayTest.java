@@ -125,8 +125,8 @@ class FusedReplayTest {
       replayAcceptedFrames(run);
       run.estimate().add(estimator.getEstimatedPose3d());
       run.baseline().add(baseline.getEstimatedPose3d());
-      drive.updateSim();
       vision.updateSim();
+      drive.updateSim();
       SimHooks.stepTiming(LOOP);
     }
     RUNS.put(enabled, run);
