@@ -81,6 +81,8 @@ public final class DriveConstants {
   // module has already left. The rate is 2026's, which is the last chassis this ran on.
   public static final Time STEER_SEED_PERIOD = Seconds.of(1);
   public static final AngularVelocity STEER_SEED_MAX_RATE = RadiansPerSecond.of(0.1);
+  // Past about 5 V the Flex reads from 0 again, so a reading below about 0.1 V matches two angles.
+  public static final Voltage STEER_SEED_MIN_READING = Volts.of(0.2);
 
   // === SDS Mk5i, off the manufacturer's layout drawing =========================================
 
@@ -168,10 +170,9 @@ public final class DriveConstants {
   // The primary encoder reports velocity in RPM, not rotations per second.
   public static final double DRIVE_VELOCITY_FACTOR = DRIVE_POSITION_FACTOR / 60;
 
-  // The Thrifty analog is ratiometric and swings the full supply rail over one turn of the
-  // module, and the Flex's analog input reads to that same rail, so the two cancel. That holds only
-  // with the encoder's 3.3 V jumper left unsoldered.
-  public static final Voltage STEER_SENSOR_SPAN = Volts.of(5);
+  // The analog's change over one module turn, as the 2026 robot measured it. [unverified] on any
+  // other: measure it at bring-up (docs/research/steer-encoder-2026.md, A1).
+  public static final Voltage STEER_SENSOR_SPAN = Volts.of(5.15);
   // Volts to module rotations. The analog seeds the steer encoder rather than closing a loop, so
   // this converts a reading and never a setpoint, and there is no velocity factor beside it:
   // nothing reads the analog's rate now that the loop and the characterisation take the encoder's.
@@ -479,8 +480,8 @@ public final class DriveConstants {
   private static final Distance HALF_TRACK = TRACK_WIDTH.div(2);
   private static final Distance HALF_BASE = WHEELBASE.div(2);
 
-  // Steer offsets are the 2026 chassis's, measured there in radians against the same analog and
-  // the same raw-minus-offset convention, so they carry over unconverted.
+  // The steer offsets are stale and need a bring-up re-zero. An offset and its drive inversion
+  // change together (docs/research/steer-encoder-2026.md, A4).
   public static final DriveConfig DRIVE =
       new DriveConfig(
           new SwerveModuleConfig(

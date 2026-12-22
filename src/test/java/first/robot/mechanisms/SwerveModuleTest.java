@@ -39,11 +39,11 @@ class SwerveModuleTest {
     }
   }
 
-  // The analog spans one module rotation over its supply rail, which is what makes a reading in
-  // volts a module angle. It seeds the steer encoder rather than closing a loop, so this is a
-  // read-back conversion: nothing is written through it.
+  // One sensor span is one module rotation, which is what makes a reading in volts a module angle.
+  // It seeds the steer encoder rather than closing a loop, so this is a read-back conversion:
+  // nothing is written through it.
   @Test
-  void theSensorSpansOneModuleRotationOverItsSupplyRail() {
+  void oneSensorSpanIsOneModuleRotation() {
     assertEquals(
         1.0,
         DriveConstants.STEER_SENSOR_SPAN.magnitude() * DriveConstants.STEER_SENSOR_POSITION_FACTOR,
