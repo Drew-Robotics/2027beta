@@ -238,8 +238,21 @@ tasks.register('simCost', Test) {
     outputs.upToDateWhen { false }
 }
 
+// A tool, not a gate: our vision path against PhotonVision's GTSAM localizer, over every fault in
+// docs/research/gtsam-comparison.md. It takes minutes.
+tasks.register('gtsamSweep', Test) {
+    group = 'verification'
+    description = 'Compares the pose estimator with the GTSAM localizer in simulation and writes logs/gtsam-sweep.md'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    filter { includeTestsMatching 'first.robot.vision.GtsamSweepLog' }
+    systemProperty 'gtsam.report', file('logs/gtsam-sweep.md').absolutePath
+    outputs.upToDateWhen { false }
+}
+
 tasks.named('test') {
     filter {
+        excludeTestsMatching 'first.robot.vision.GtsamSweepLog'
         excludeTestsMatching 'first.robot.CommandTimelineLog'
         excludeTestsMatching 'first.robot.SimCostLog'
     }
@@ -257,6 +270,7 @@ wpi.java.configureTestTasks(test)
 wpi.java.configureTestTasks(tasks.named('sysidLog').get())
 wpi.java.configureTestTasks(tasks.named('commandLog').get())
 wpi.java.configureTestTasks(tasks.named('simCost').get())
+wpi.java.configureTestTasks(tasks.named('gtsamSweep').get())
 
 jar {
     from('src') { into 'backup/src' }
