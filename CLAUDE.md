@@ -81,30 +81,35 @@ a duplicate `(group, id, level)` throws.
 
 ## Vendor deps
 
-GradleRIO refuses to configure if a vendordep's `wpilibYear` is not the exact
-year string it expects. GradleRIO alpha-8 still expects `2027_alpha7`, even
-though the WPILib build is alpha-8 and allwpilib's own JSONs have moved to the
-beta `wpilibVersion` scheme.
+GradleRIO refuses to configure unless every vendordep declares the exact
+`wpilibVersion` it expects: `2027.1-1` for beta 1. A file that still says
+`wpilibYear` is refused too. A `2027.1-1` vendordep works with every
+`2027.1-1.x` WPILib.
 
-Do not re-import `CommandsV3.json` from allwpilib main: upstream now declares
-the beta scheme's `wpilibVersion` (`2027.1-1`) instead of `wpilibYear`, and this
-GradleRIO fails on it.
+`AprilTag.json`, `CameraServer.json` and `CommandsV3.json` are allwpilib's own,
+unedited, at tag `v2027.1-1.0-beta`; re-importing them from that tag is safe.
 
-The WPILib vendordep marketplace now carries a `2027_alpha7` set, and both
-`REVLib.json` (alpha-9) and `Phoenix6-26.70.0-alpha-2.json` are that set's files
-unedited — they declare `wpilibYear: 2027_alpha7` themselves, so re-importing
-either is safe:
-<https://github.com/wpilibsuite/vendor-json-repo/tree/main/2027_alpha7>
+No third-party vendor we use had published for beta 1 on 2026-12-22. These four
+are alpha-7 releases with only the year line hand-edited to
+`"wpilibVersion": "2027.1-1"`:
 
-CTRE's own `jsonUrl` inside the Phoenix file still 404s; the marketplace is the
-working source for it.
+- `REVLib.json` (alpha-9)
+- `Phoenix6-26.70.0-alpha-2.json`
+- `photonlib.json` and `photonsam.json`, from our PhotonVision fork
+  (`Drew-Robotics/photonvision`, branch `gtsam-bench`), whose CI publishes them
+  with the maven to <https://drew-robotics.github.io/photonvision/>
 
-`photonlib.json` and `photonsam.json` come from our PhotonVision fork
-(`Drew-Robotics/photonvision`, branch `gtsam-bench`), whose CI publishes them
-with the maven to <https://drew-robotics.github.io/photonvision/>. They declare
-`wpilibYear: 2027_alpha7` themselves, so re-importing from their `jsonUrl` is
-safe, and takes whatever version the fork last published. Upstream
-PhotonVision's `v2027.0.0-alpha-2` files say `2027_alpha5`; do not import those.
+WPILib does not support that edit. Re-importing one of them before its vendor
+publishes for beta brings `wpilibYear` back and the build stops. Replace each
+with the vendor's own file when it appears in
+<https://github.com/wpilibsuite/vendor-json-repo/tree/main/2027.1-1>, or, for
+the photon pair, when the fork is rebuilt against beta 1.
+
+CTRE's own `jsonUrl` inside the Phoenix file 404s; use the marketplace.
+
+`src/wpilibCarry` holds `Units`, which PhotonLib still links to and WPILib
+renamed. It is its own source set because GradleRIO now compiles against
+WPILib's modules.
 
 ## Comments
 
