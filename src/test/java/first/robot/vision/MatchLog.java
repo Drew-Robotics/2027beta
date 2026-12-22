@@ -57,7 +57,7 @@ abstract class MatchLog {
   private static final double SETTLE = 1.0;
   // The target's own estimate stands in for the field's until this long after its last tag.
   private static final double TARGET_MEMORY = 2.5;
-  private static final double RESEED_AFTER = 1.0;
+  private static final double RESEED_AFTER = 2.5;
   // No structure moves this far, so past it the target's estimate is wrong.
   private static final double APART_METRES = 0.5;
   // A hit with no tag since: a bump leaves it closer than this, a shove does not.
