@@ -5,6 +5,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import checks  # noqa: E402
 import vision  # noqa: E402
 
 JAVA = HERE.parents[3] / "src" / "main" / "java"
@@ -20,6 +21,7 @@ class SignalNames(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         source = "\n".join(p.read_text() for p in JAVA.rglob("*.java"))
+        cls.source = source
         cls.written = set(re.findall(r'(?:log|getTable)\(\s*"/?([^"]+)"', source))
 
     def assertWritten(self, path):
@@ -38,6 +40,18 @@ class SignalNames(unittest.TestCase):
     def test_the_sim_camera_signals(self):
         for leaf in SIM_LEAVES:
             self.assertWritten(vision.SIM_VISION.rstrip("/") + "/" + leaf)
+
+    def test_the_failure_checks(self):
+        for path in [checks.TRUE_POSE, *checks.WANTED]:
+            # The Driver Station writes its own entries; a wildcard is a camera's name.
+            if path.startswith("/Telemetry/"):
+                corner = next((c for c in checks.CORNERS if f"/{c}/" in path), "*")
+                self.assertWritten(path.replace(f"/{corner}/", "/"))
+
+    # A module's table is named by a variable, so its name is only a literal somewhere.
+    def test_the_module_names(self):
+        for corner in checks.CORNERS:
+            self.assertIn(f'"{corner}"', self.source)
 
 
 if __name__ == "__main__":

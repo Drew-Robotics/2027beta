@@ -9,8 +9,19 @@ The `.wpilog` is the whole record of a run: there is no replay. Answer from it b
 
 1. **Get the log local.** Copy it from the robot if it is not already under `logs/` (see *Where logs live*). Done when the file opens and `DataLogReader` is truthy.
 2. **List every entry**: name, type, metadata, sample count, first and last timestamp. Done when you know which signals *this* log has and how long it runs. A bench log, a sim log and a match log carry different sets.
-3. **Bucket what the question touches** (see *Bucket, then zoom*), then read the raw samples around anything that stands out. Done when every bucket whose min or max leaves its mean has been read raw and explained.
-4. **Report** in chat. For each thing you checked, state a finding or the word "clear". A signal the log does not carry is "unavailable", never "clear". Asked nothing specific, cover every heading under *What the signals mean*.
+3. **Run the known-problem checks** (see *Known problems*). Done when each finding is explained from the raw samples or named as unexplained.
+4. **Bucket what the question touches** (see *Bucket, then zoom*), then read the raw samples around anything that stands out. Done when every bucket whose min or max leaves its mean has been read raw and explained.
+5. **Report** in chat. For each thing you checked, state a finding or the word "clear". A signal the log does not carry is "unavailable", never "clear". Asked nothing specific, cover every heading under *What the signals mean*.
+
+## Known problems
+
+```bash
+python3 -I .claude/skills/analyze-match/checks.py <log or folder>...
+```
+
+[`checks.py`](checks.py) looks for every problem we have already solved, and prints the findings worst first, then what was `clear` and `unavailable` in each log. Point it at a folder to see which earlier runs had the same problem. A finding is where to look, not a cause. `clear` covers that check alone. Limits marked `[guess]` have not been checked against a robot log.
+
+**When you solve a new problem, add its check.** Write a test in `tests/test_checks.py` for a log that trips it, and give the `healthy()` log there the signals it reads. Then add a `Check` to `CHECKS`, placed by how badly the problem hurts a match. Set `needs_enable` if the signal means something different on a disabled robot, and `in_sim=False` if the simulation never moves it.
 
 ## Reading the file
 

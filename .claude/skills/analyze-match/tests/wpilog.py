@@ -47,6 +47,16 @@ class Writer:
     def doubles(self, name, seconds, values):
         self.write(name, "double[]", seconds, struct.pack(f"<{len(values)}d", *values))
 
+    def integer(self, name, seconds, value):
+        self.write(name, "int64", seconds, struct.pack("<q", value))
+
+    def booleans(self, name, seconds, values):
+        self.write(name, "boolean[]", seconds, bytes(values))
+
+    def enabled(self, seconds, value):
+        word = struct.pack("<Q", int(value) << 58)
+        self.write("DS:controlWord", "struct:ControlWord", seconds, word)
+
     def ints(self, name, seconds, values):
         self.write(name, "int64[]", seconds, struct.pack(f"<{len(values)}q", *values))
 
